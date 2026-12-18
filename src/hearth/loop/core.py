@@ -89,9 +89,8 @@ class Loop:
         backups: Backups | None = None,
         rng: random.Random | None = None,
     ) -> None:
-        """`records` are its tables and `thinkers` what it thinks with: a part missing
-        one is off, unless it has simple rules to fall back on. Without `watching`,
-        gifts go to the owner alone; `names` never count toward fixation ceilings."""
+        """A part missing a table or thinker it needs is off. Without `watching`, gifts
+        go to the owner alone; `names` never count toward fixation ceilings."""
         self.mind = thinkers.mind
         # Its world asks the parts below only as it runs, once they are made.
         self.life = Life.load(
@@ -239,9 +238,8 @@ class Loop:
         self.translating.translate_if_due(clock.real.now())
 
     def run(self, sleep: Callable[[float], None] = time.sleep) -> None:
-        """Tick until stopped with Ctrl+C, saving the state however it stops. A tick
-        that finds the database locked is undone, logged and skipped; any other
-        database error stops it."""
+        """Tick until Ctrl+C, saving the state however it stops. A tick that finds the
+        database locked is undone, logged and skipped; other database errors stop it."""
         try:
             while True:
                 try:
@@ -411,8 +409,7 @@ class Loop:
     def _practice(
         self, at: datetime, activity: Activity, place: str, made: list[str]
     ) -> None:
-        """A go at a craft, and its note on what it `made`, as the note is told it, or
-        on the half-mended thing it works on."""
+        """A go at a craft, noting what it `made` or the thing it is mending."""
         thing = self.workbench.next_up() if activity.mends else None
         told = self.workbench.told(thing) if thing is not None else made
         note = self.crafting.practice_go(at, activity, place, told)
@@ -448,8 +445,7 @@ class Loop:
     def _look_back(
         self, at: datetime, activity: Activity, effect: float, place: str
     ) -> None:
-        """A go far better or worse than most of its latest makes a memory; sleep,
-        which always is, is left out."""
+        """A go far better or worse than most makes a memory; sleep is left out."""
         growth = self.life.growth
         if growth is None or activity.sleep or not effect:
             return

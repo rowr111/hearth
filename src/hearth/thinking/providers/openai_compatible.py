@@ -1,14 +1,6 @@
-"""Models behind an OpenAI-style API (Chat Completions): OpenAI itself, Gemini at
-Google's compatible address, and models run on one's own machine (LM Studio,
-llama.cpp, vLLM, Ollama and others). Not yet tried against a real server: checked
-only with a fake client.
-
-A picture goes before the prompt as a data URL, a schema asks for strict JSON, and
-the fields a server takes beyond the usual ones go with every request (see
-models/models.toml). A server that keeps a repeated start of a prompt does so by
-itself, and what it reads back is billed at the cache price. Thinking left in an
-answer, up to a </think>, is taken out, and so are code fences around JSON. It
-cannot search the web.
+"""Models behind an OpenAI-style API (Chat Completions): OpenAI, Gemini at Google's
+compatible address, and models run on one's own machine (LM Studio, llama.cpp, vLLM,
+Ollama and others). Checked only with a fake client so far; it cannot search the web.
 """
 
 import re
@@ -45,9 +37,8 @@ ERRORS = ApiErrors(
 
 
 class OpenAICompatibleProvider:
-    """Models through an openai client. `effort` says whether to send how much
-    effort to spend, `length` what the server calls the most an answer may be, and
-    `extra` the fields it takes with every request beyond the usual ones."""
+    """`effort` says whether to send the effort to spend, `length` the server's name for
+    the most an answer may be, and `extra` fields it takes beyond the usual ones."""
 
     can_look_up = False
 

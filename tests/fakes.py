@@ -1,11 +1,5 @@
-"""Fakes the tests share: a model client that never calls the real API, the
-answers it gives, a provider that answers as it is told, a mind that always makes
-the same choice, a search service and a page opener that never reach the network,
-and a screener that gives every note the same verdict; and Claude's own models and
-every model's prices, as models/models.toml lists them. And the app as small as a
-build could leave it, for the pages it shows; and a town, its resident and a
-moment, for the tests that need just one; and a world's circumstances, as given.
-"""
+"""Fakes the tests share, none of which reach the network or a real model, and the
+town, resident, moment and model prices most tests use."""
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -36,9 +30,8 @@ PRICES = MODELS.prices(CLAUDE)
 
 @dataclass
 class Given:
-    """A world's circumstances as a test gives them (see town.world's
-    Circumstances): each what is given, or nothing; `conditions_now`, `extras_at`
-    and `notices_at` are asked each time, so a test can count the asking."""
+    """A world's Circumstances as a test gives them; `conditions_now`, `extras_at` and
+    `notices_at` are called each time, so a test can count the calls."""
 
     conditions_now: Callable[[], frozenset[str]] = frozenset
     extras_at: Callable[[str], Sequence[Activity]] = lambda place: ()
@@ -71,9 +64,8 @@ class Given:
 
 
 class FakeEndpoint:
-    """One of the client's ways to send a request: it keeps every request sent
-    through it, and answers each with the next of the replies it shares with the
-    client's other way, raising it if it is an exception."""
+    """One way the client sends requests: it keeps each, and answers with the next of
+    the replies both ways share, raising one that is an exception."""
 
     def __init__(self, replies: list[Any]) -> None:
         self.replies = replies
@@ -88,9 +80,7 @@ class FakeEndpoint:
 
 
 class FakeClient:
-    """A model client answering with `replies`, in order, however it is asked:
-    through `messages`, as most calls are, or `beta.messages`, as the big model's
-    are (see providers.claude)."""
+    """A model client answering with `replies` in order, through either endpoint."""
 
     def __init__(self, *replies: Any) -> None:
         shared = list(replies)
@@ -99,8 +89,7 @@ class FakeClient:
 
 
 def usage(input_tokens: int = 1000, output_tokens: int = 200, **more: Any) -> Any:
-    """What an answer used: tokens in and out, none from or into the cache, and
-    anything else in `more` (iterations, server_tool_use)."""
+    """What an answer used: tokens in and out, no cache, and anything else in `more`."""
     return SimpleNamespace(
         input_tokens=input_tokens,
         output_tokens=output_tokens,
@@ -117,9 +106,7 @@ def reply(
     thinking: bool = True,
     **used: Any,
 ) -> Any:
-    """An answer: `text`, after a thinking block as the models give one unless not
-    `thinking`, how it stopped, and what it used (see usage); from `model`, if it
-    says which."""
+    """A model's answer of `text`, after a thinking block unless not `thinking`."""
     content = [SimpleNamespace(type="text", text=text)]
     if thinking:
         content.insert(0, SimpleNamespace(type="thinking", thinking=""))
@@ -137,10 +124,8 @@ def claude(client: Any) -> ClaudeProvider:
 
 
 class FakeProvider:
-    """A provider answering with `answers`, in order, raising any that is an
-    exception; it keeps every request sent, and bills each of `billed` (a model and
-    what it used) before each answer. Its models are Claude's, whose prices are
-    known."""
+    """A provider answering with `answers` in order (raising exceptions), keeping each
+    request and billing each of `billed` before each answer; its models are Claude's."""
 
     writing_model = WRITING_MODEL
     routine_model = ROUTINE_MODEL
@@ -162,8 +147,7 @@ class FakeProvider:
 
 
 class FakeSearch:
-    """A search service that comes up with `results` (or raises them, if they are
-    an exception), keeping every search asked for."""
+    """A search service giving `results` (or raising them), keeping each search."""
 
     def __init__(self, results: list[Result] | Exception) -> None:
         self.results = results
@@ -182,8 +166,7 @@ def html_page(url: str, html: str) -> Fetched:
 
 
 class FakeOpener:
-    """Opens the pages in `pages`, by address (raising any that is an exception),
-    keeping every address it was asked to open; any other page raises OpenError."""
+    """Opens `pages` by address, keeping each address asked; others raise OpenError."""
 
     def __init__(self, pages: dict[str, Fetched | Exception]) -> None:
         self.pages = pages
@@ -201,9 +184,8 @@ PASSES = Verdict(True)
 
 
 class FakeScreener:
-    """Gives every note, and every painting, it checks the same verdict (None: it
-    cannot be checked yet), keeping the text of each note, and the picture and
-    title of each painting, it was asked to check."""
+    """Gives every note and painting the same verdict (None: not checkable yet),
+    keeping what it was asked to check."""
 
     def __init__(self, verdict: Verdict | None = PASSES) -> None:
         self.verdict = verdict
@@ -236,8 +218,7 @@ APP_STYLES = b"body { margin: 0; }"
 
 
 def built_app(folder: Path) -> BuiltApp:
-    """The app as a build leaves it in `folder`, read as hearth reads it: its page,
-    a script and a stylesheet, and files of types hearth does not serve."""
+    """The app as a build leaves it in `folder`, with files hearth does not serve."""
     (folder / "assets").mkdir(parents=True)
     (folder / "index.html").write_bytes(APP_PAGE)
     (folder / "assets" / "index-abc.js").write_bytes(APP_SCRIPT)
@@ -249,9 +230,7 @@ def built_app(folder: Path) -> BuiltApp:
     return app
 
 
-# A town and its resident, at a moment: the resident the tests of its character
-# and its thinking use, and what the public view's pages, and what hearth sends the
-# front door, are made from.
+# A town, its resident and a moment, for the tests that need just one.
 TOWN = load_town()
 RESIDENT = Identity("Juniper", "raccoon")
 # The owner's lines the tests of its character and its thinking give it.

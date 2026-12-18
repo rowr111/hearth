@@ -2,10 +2,9 @@
 // dawn, amber at sundown; and the warm glow of a lit lamp, or a lit window, when the
 // light is low.
 
-import type { Pictures } from "./pictures";
-import type { TownMap, TownState } from "./types";
+import { litName, type Pictures } from "./pictures";
+import type { Pen, TownMap, TownState } from "./types";
 
-type Pen = CanvasRenderingContext2D;
 type Color = [number, number, number, number];
 
 // The light through the town's day: at each hour, a color laid over the town and
@@ -60,6 +59,11 @@ export function lowLight(hour: number): boolean {
   return lightAt(hour)[3] >= LOW_LIGHT;
 }
 
+// Whether the lamp burns: its oil has not run out.
+export function lampLit(state: TownState): boolean {
+  return state.chores.lamp !== "out";
+}
+
 // The hour's light over all that is drawn, `share` of it (less inside).
 export function drawLight(
   pen: Pen,
@@ -111,10 +115,7 @@ export function drawGlow(
   scale: number,
 ) {
   const lamp = room.objects.find((placed) => placed.name === "lamp");
-  if (!lamp || state.chores.lamp === "out") {
-    return;
-  }
-  if (!lowLight(state.hour)) {
+  if (!lamp || !lampLit(state) || !lowLight(state.hour)) {
     return;
   }
   const size = town.size;
@@ -133,7 +134,7 @@ export function drawLitWindows(
   const size = town.size;
   for (const placed of view.objects) {
     const window = town.litAt[placed.name];
-    if (window && shown[placed.name] === `${placed.name} lit`) {
+    if (window && shown[placed.name] === litName(placed.name)) {
       glowAround(
         pen,
         placed.x * size + window[0],

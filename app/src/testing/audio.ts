@@ -57,6 +57,9 @@ class FakeBufferSource extends FakeSource {
 }
 
 let made: FakeEar | null = null;
+// Whether the stand-in wakes when asked, as after a click, or refuses, as a browser
+// does where it is not allowed to yet.
+let waking = true;
 
 export class FakeEar {
   currentTime = 0;
@@ -68,8 +71,12 @@ export class FakeEar {
   oscillators: FakeOscillator[] = [];
   filters: FakeFilter[] = [];
   bursts: FakeBufferSource[] = [];
+  private told: (() => void)[] = [];
   constructor() {
     made = this;
+    if (!waking) {
+      this.state = "suspended";
+    }
   }
   createGain() {
     const gain = new FakeGain();
@@ -95,14 +102,25 @@ export class FakeEar {
     this.bursts.push(burst);
     return burst;
   }
-  addEventListener() {}
+  // Its state changing, as a browser tells.
+  addEventListener(_kind: string, listener: () => void) {
+    this.told.push(listener);
+  }
   async resume() {
+    if (!waking) {
+      throw new DOMException("Not allowed to start.", "NotAllowedError");
+    }
     this.state = "running";
+    for (const listener of this.told) {
+      listener();
+    }
   }
 }
 
-// AudioContext as the stand-in, until the test ends.
-export function fakeEar() {
+// AudioContext as the stand-in, until the test ends; one that never wakes, if not
+// `wakes`.
+export function fakeEar(wakes = true) {
+  waking = wakes;
   vi.stubGlobal("AudioContext", FakeEar);
 }
 

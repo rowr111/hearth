@@ -4,6 +4,8 @@
 // and keeps it in the browser's IndexedDB, where the app can sign with it but never
 // read it back; it never leaves the device.
 
+import type { Queued } from "./fetching";
+
 // The field a form's signature goes in, and the field the form that pairs a device
 // carries its public key in.
 export const SIGNED = "signed";
@@ -24,15 +26,21 @@ const SIGNED_FOR = "hearth owner form\n";
 const DEVICE_KEY: EcKeyGenParams = { name: "ECDSA", namedCurve: "P-256" };
 const DEVICE_SIGNING: EcdsaParams = { name: "ECDSA", hash: "SHA-256" };
 
-// Where the pairing is kept: the database, its one store, and the pairing's name
-// in it.
+// Where the pairing is kept: the database, its one store, and the names in it of
+// the pairing and of one waiting for hearth.
 const DATABASE = "hearth";
 const STORE = "device";
 const PAIRING = "pairing";
+const WAITING = "waiting";
 
 // This device's pairing: its id, as hearth knows it, and its own key's private
 // half.
 export type Pairing = { device: string; key: CryptoKey };
+
+// A pairing sent but not yet answered: the device's own key's private half, and
+// once the front door has queued it, what it said (its id there, and what to say
+// meanwhile), so a late answer can still finish it on a later visit.
+export type WaitingPairing = { key: CryptoKey; asked?: Queued };
 
 // Whether this browser can keep a key and sign with it: not without a database for
 // pages, nor without its cryptography, which it has only on a secure page (over
@@ -167,6 +175,29 @@ export async function keepPairing(pairing: Pairing): Promise<void> {
   await inStore("readwrite", (store) => store.put(pairing, PAIRING));
 }
 
+// The pairing waiting for hearth, if one is kept.
+export async function waitingPairing(): Promise<WaitingPairing | null> {
+  if (!canSign()) {
+    return null;
+  }
+  try {
+    const kept = await inStore("readonly", (store) => store.get(WAITING));
+    return isWaiting(kept) ? kept : null;
+  } catch {
+    return null;
+  }
+}
+
+// Keep the pairing waiting for hearth, in place of any before it.
+export async function keepWaiting(waiting: WaitingPairing): Promise<void> {
+  await inStore("readwrite", (store) => store.put(waiting, WAITING));
+}
+
+// Forget the pairing waiting for hearth, once it has answered.
+export async function forgetWaiting(): Promise<void> {
+  await inStore("readwrite", (store) => store.delete(WAITING));
+}
+
 // Whether what was kept is a pairing, with a key of the device's own.
 function isPairing(kept: unknown): kept is Pairing {
   return (
@@ -174,6 +205,30 @@ function isPairing(kept: unknown): kept is Pairing {
     kept !== null &&
     "device" in kept &&
     typeof kept.device === "string" &&
+    isDeviceKey(kept)
+  );
+}
+
+// Whether what was kept is a pairing waiting for hearth.
+function isWaiting(kept: unknown): kept is WaitingPairing {
+  if (typeof kept !== "object" || kept === null || !isDeviceKey(kept)) {
+    return false;
+  }
+  const asked = "asked" in kept ? kept.asked : undefined;
+  return (
+    asked === undefined ||
+    (typeof asked === "object" &&
+      asked !== null &&
+      "queued" in asked &&
+      typeof asked.queued === "string" &&
+      "waiting" in asked &&
+      typeof asked.waiting === "string")
+  );
+}
+
+// Whether `kept` holds a key of the device's own.
+function isDeviceKey(kept: object): boolean {
+  return (
     "key" in kept &&
     kept.key instanceof CryptoKey &&
     kept.key.algorithm.name === DEVICE_KEY.name

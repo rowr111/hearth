@@ -135,7 +135,7 @@ it("shows who it is, as text, each part where the stylesheet expects it", async 
     "evidence",
   );
   expect(screen.getByText("What it used to think").tagName).toBe("H3");
-  expect(screen.getByText("Nothing yet.").tagName).toBe("LI");
+  expect(screen.getByText("Nothing yet.").tagName).toBe("P");
   expect(screen.getByText("The <spring> held.").className).toBe("entry");
   expect(screen.getByText("(hazy)").className).toBe("status");
   expect(screen.getByText(SHOWN.into.former ?? "").className).toBe("status");

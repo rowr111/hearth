@@ -27,9 +27,8 @@ UNSUPPORTED_FOR = timedelta(days=30)
 
 @dataclass(frozen=True, slots=True)
 class Line:
-    """A line of who the resident is, its own or the owner's. `given` is the owner's
-    words as given (None for its own); a `locked` one it never changes. `evidence`
-    is what last bore it out, or showed it no longer fit when let go."""
+    """A line of who it is. `given` is the owner's words as given (None for its own); a
+    `locked` one never changes; `evidence` is what last bore it out, or let it go."""
 
     id: int
     text: str
@@ -43,7 +42,6 @@ class Line:
 
     @property
     def from_owner(self) -> bool:
-        """Whether the line is one of the owner's."""
         return self.given is not None
 
     @property
@@ -61,8 +59,7 @@ class Line:
 
 @dataclass(frozen=True, slots=True)
 class ProposedLine:
-    """A line from reflection, with tonight's evidence; `line_id` is the line it
-    keeps or rewords, or None for a new one."""
+    """A line from reflection; `line_id` is one it keeps or rewords, None if new."""
 
     text: str
     evidence: str
@@ -153,9 +150,8 @@ class Character:
         day_texts: Sequence[str],
         at: datetime,
     ) -> Revision:
-        """Apply a night's reflection: let go of the lines named (the owner's only with
-        evidence), then keep, reword or add each line `day_texts` bears out; a new
-        one needs room and must be new, and none may go over the fixation ceiling."""
+        """Lets go of lines named (the owner's need evidence), then keeps, rewords or
+        adds those `day_texts` bears out, with room and within the fixation ceiling."""
         held = {line.id: line for line in self.changeable()}
         locked = self.locked_texts()
         dropped, added = [], []

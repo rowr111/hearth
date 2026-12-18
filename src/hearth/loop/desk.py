@@ -12,7 +12,7 @@ from hearth.making.works import MOST_OPEN, WRITING, Occasion, Work, WorkError, W
 from hearth.remembering.diary import Diary, Entry
 from hearth.remembering.knowledge import Moment
 from hearth.storage import transaction
-from hearth.thinking.pieces import OpenSerial, PieceContext, PieceText
+from hearth.thinking.crafts.pieces import OpenSerial, PieceContext, PieceText
 from hearth.thinking.writer import DiaryContext, Writer
 from hearth.town.clock import reflection_day, when_text
 from hearth.words import excerpt

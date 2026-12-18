@@ -65,7 +65,7 @@ class Entry:
     def choice[T: str](self, key: str, choices: Collection[T]) -> T:
         """Its `key`, which must be one of `choices`."""
         value = self.raw.get(key)
-        if not isinstance(value, str) or value not in choices:
+        if not is_one_of(value, choices):
             raise self.mistake(f"'{key}' must be one of {sorted(choices)}.")
         return value
 
@@ -80,7 +80,7 @@ class Entry:
         none if it is not there."""
         value = self.raw.get(key, [])
         if not isinstance(value, list) or not all(
-            isinstance(item, str) and item in choices for item in value
+            is_one_of(item, choices) for item in value
         ):
             raise self.mistake(f"'{key}' must list {what} from {list(choices)}.")
         return frozenset(value)
@@ -162,3 +162,9 @@ def is_whole(value: object) -> TypeIs[int]:
     """A whole number: not true or false, which TOML and JSON can both carry, and
     which Python counts as whole numbers."""
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def is_one_of[T: str](value: object, choices: Collection[T]) -> TypeIs[T]:
+    """A text among `choices`. A list or object never is, even where `choices` is a
+    dict or set, which cannot look one up."""
+    return isinstance(value, str) and value in choices

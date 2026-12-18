@@ -19,12 +19,8 @@ from hearth.site.words import Words
 
 
 def frame(context: PageContext) -> Data:
-    """What every page has around it: its language, title, the resident's name, the
-    menu, the language picker, the speaker's words, and the words of the page shown
-    if a page fails to draw, with whether the viewer is the owner (who is shown
-    why). `version` is that of what hearth serves (see page_version): a page given
-    another than it first had loads itself again, as after a restart with new files
-    or a new build of the app."""
+    """What every page has around it. A page whose `version` changes from the one it
+    first had loads itself again, as after a new build."""
     words, names = context.words, context.names
     return {
         "version": context.assets.version,
@@ -56,9 +52,8 @@ def frame(context: PageContext) -> Data:
 
 
 def me(context: PageContext) -> Data:
-    """Who is logged in, for every page's top right corner: the owner, on their own
-    page here, with nothing to log out of; no one in the public view. (At the front
-    door, the door says who.)"""
+    """Who is logged in, for the top right corner: the owner here, no one in the public
+    view; at the front door, the door says who."""
     return {"name": context.names.keeper if context.viewer.owner else None}
 
 
@@ -71,12 +66,9 @@ def subtitle(context: PageContext) -> str:
 
 
 def menu_links(words: Words, name: str, owner: bool = True) -> list[Data]:
-    """The menu's pages, by path and label: the `owner`'s, or anyone else's, who
-    reads the letters on the Letters page and has no note or Friends page. Where to
-    leave a note and the Town page with the gift form open show only on a
-    phone-sized screen (`phone`), as the Town page's column has them on a wider
-    one; the gift's only for someone logged in (`loggedIn`), as no one else may
-    leave one."""
+    """The menu's pages, by path and label, for the owner or anyone else. `phone` ones
+    show only on a phone-sized screen, as the Town page has them on a wider one;
+    `loggedIn` ones only for someone logged in."""
     links: list[Data] = [
         {"path": TOWN, "label": words.say("menu.town")},
         {"path": WHO_IT_IS, "label": words.say("menu.self", name=name)},

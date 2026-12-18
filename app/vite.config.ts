@@ -32,6 +32,16 @@ const HEARTH_PATHS = [
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rolldownOptions: {
+      output: {
+        // The packages from npm (React and React Router) in a file of their own,
+        // whose name changes only when they do, so a browser keeps it across
+        // builds.
+        codeSplitting: { groups: [{ name: "vendor", test: /node_modules/ }] },
+      },
+    },
+  },
   server: {
     proxy: Object.fromEntries(HEARTH_PATHS.map((path) => [path, toHearth])),
     // The shared stylesheet is in hearth's web folder.

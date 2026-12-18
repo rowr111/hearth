@@ -1,7 +1,6 @@
-"""The diary: plain-text files, one per town day, in diary/<year>/day-0012.txt (the
-real year the day fell in). Each entry's heading gives the town's local time and the
-real moment in UTC; a line that looks like a heading is changed slightly when
-written, so entries read back as meant.
+"""The diary: a plain-text file a town day, in diary/<real year>/day-0012.txt. Each
+entry's heading gives the town's time and the real moment in UTC; a line that looks
+like a heading is changed slightly, so entries read back as meant.
 """
 
 import random
@@ -31,8 +30,7 @@ FILE_NAME = re.compile(r"day-(\d+)")
 
 @dataclass(frozen=True, slots=True)
 class Entry:
-    """`at` is when it was written in the town, and `written` the real moment, in
-    UTC, if known."""
+    """`at` is in town time; `written` is the real moment, in UTC, if known."""
 
     at: datetime
     text: str
@@ -45,8 +43,7 @@ class Diary:
         folder: Path,
         real_time: Callable[[datetime], datetime] = same_moment,
     ) -> None:
-        """`real_time` gives the real moment of a town moment (see clock), for the
-        year folder a day's file goes in; without it, the two are the same."""
+        """`real_time` turns town time into real, for each day's year folder."""
         self.folder = folder
         self._real_time = real_time
 
@@ -75,8 +72,7 @@ class Diary:
         return _parse(day, path.read_text(encoding="utf-8"))
 
     def recent(self, limit: int, before: date | None = None) -> list[Entry]:
-        """The latest `limit` entries (from days before `before`, if given), oldest
-        first."""
+        """The latest `limit` entries before day `before` (if given), oldest first."""
         entries: list[Entry] = []
         for day, path in sorted(self._files().items(), reverse=True):
             if before is not None and day >= before:
@@ -96,9 +92,8 @@ class Diary:
     def pick_to_reread(
         self, today: date, rng: random.Random, interests: Sequence[str] = ()
     ) -> Entry | None:
-        """An older entry to reread: one from this day last year if there is one,
-        otherwise one about something it is into (`interests`, by name) if any is,
-        otherwise one from a random earlier day. The folder is looked through once."""
+        """An older entry to reread: a year ago today's, else one about its
+        `interests`, else one from a random earlier day."""
         files = self._files()
         earlier = sorted(day for day in files if day < today)
         if not earlier:

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fakeHearth, queuedAtTheDoor, wait } from "../testing/testing";
-import { ASK_WAIT_MS, askOnce } from "./fetching";
+import { ANSWER_EVERY_MS, ASK_WAIT_MS, askOnce } from "./fetching";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -47,6 +47,42 @@ it("gives up on an answer that has not begun to come in time", async () => {
   expect(said).toBe("waiting");
   await wait(1);
   expect(said).toBeNull();
+});
+
+it("at the front door, asks again for hearth's answer when one ask is lost", async () => {
+  // The first ask for the answer held up, as on a line gone quiet.
+  let asks = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string, init?: RequestInit) => {
+      if (!path.startsWith("/api/answer?")) {
+        return Promise.resolve({
+          ok: true,
+          status: 202,
+          json: async () => ({ queued: "a1" }),
+        });
+      }
+      asks += 1;
+      if (asks === 1) {
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(init.signal?.reason),
+          );
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({ answered: 7 }),
+      });
+    }),
+  );
+  const said = askOnce("/api/friends?q=moss");
+  await wait(ANSWER_EVERY_MS + ASK_WAIT_MS - 1);
+  expect(asks).toBe(1);
+  await wait(1 + ANSWER_EVERY_MS);
+  expect(asks).toBe(2);
+  expect(await said).toEqual({ answered: 7 });
 });
 
 it("leaves nothing listening on the page's signal once an ask is done, at the front door too", async () => {

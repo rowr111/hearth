@@ -1,10 +1,7 @@
-"""Claude, through Anthropic's API.
-
-A system prompt that comes again unchanged is kept in Anthropic's cache for an hour,
-a look-up gets the web search and web fetch tools, and a picture goes before the
-prompt. A request the big model refuses is re-run on Anthropic's fallback model in
-the same call, and a turn paused by long searching is carried on. Every attempt a
-response was billed for is told to the caller, at its own model's rates.
+"""Claude, through Anthropic's API. A repeated system prompt is cached for an hour,
+a look-up gets the web search and fetch tools, a request the big model refuses is
+re-run on Anthropic's fallback model in the same call, and a turn paused by long
+searching is carried on.
 """
 
 from collections.abc import Sequence
@@ -63,8 +60,7 @@ def fetch_tool(look_up: LookUp) -> dict[str, Any]:
 
 
 class ClaudeProvider:
-    """Claude, through an Anthropic client, with its big model for writing and its
-    small one for the rest. It searches the web and reads pages itself."""
+    """Claude through an Anthropic client; it searches and reads the web itself."""
 
     can_look_up = True
 
@@ -106,8 +102,7 @@ class ClaudeProvider:
     def _post(self, params: dict[str, Any]) -> Any:
         """One try at a call."""
         if params["model"] == self.writing_model:
-            # A refused request is re-run on Anthropic's fallback model, in the
-            # same call.
+            # A refused request is re-run on the fallback model in the same call.
             return self.client.beta.messages.create(
                 **params, betas=[FALLBACK_BETA], fallbacks="default"
             )
@@ -148,9 +143,8 @@ def anthropic_request(request: Request) -> dict[str, Any]:
 
 
 def attempts(response: Any, requested: str) -> list[tuple[str, Usage]]:
-    """Each attempt a response was billed for, with its model: all of a refused
-    request's fallback attempts, even one declined before any output, to err on
-    spending less. Web searches count once, with the last attempt."""
+    """Each attempt billed, with its model: every fallback attempt, even one declined
+    before any output, to err on spending less; web searches count with the last."""
     listed = [
         entry
         for entry in getattr(response.usage, "iterations", None) or []

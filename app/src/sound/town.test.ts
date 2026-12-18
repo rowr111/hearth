@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { type FakeEar, freshEar } from "../testing/audio";
+import { type FakeEar, fakeEar, freshEar } from "../testing/audio";
 import { setHidden } from "../testing/testing";
 import { setSound, soundNow } from "./ear";
 import { door, putOn, toggleSound } from "./town";
@@ -63,4 +63,22 @@ it("turns the sound on and off at the speaker, the door playing once as it comes
   toggleSound();
   expect(soundNow()).toBe("off");
   expect(played().thump).toHaveLength(1);
+});
+
+it("wakes the sound pressed while it waits, keeping it on, the door playing", async () => {
+  setSound(true);
+  ear.state = "suspended";
+  expect(soundNow()).toBe("waiting");
+  toggleSound();
+  expect(soundNow()).toBe("on");
+  await vi.waitFor(() => expect(played().thump).toHaveLength(1));
+});
+
+it("turns the sound off again where the browser will not wake it", async () => {
+  setSound(true);
+  ear.state = "suspended";
+  fakeEar(false);
+  toggleSound();
+  await vi.waitFor(() => expect(soundNow()).toBe("off"));
+  expect(played().thump).toHaveLength(0);
 });

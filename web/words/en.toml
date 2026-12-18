@@ -863,3 +863,8 @@ gift_left = "You already left that one today; choose another."
 # Logging in, or a friend's note or gift, tried too often from one network address
 # in a few minutes.
 too_often = "Too many tries from here just now. Wait a few minutes and try again."
+# A form not taken at all, as hearth has not been in touch for a while (asleep, or
+# starting again): nothing is kept, so it can be sent again later.
+away = "This can't be sent just now. Try again later."
+# A form taken but not done yet, as hearth is slow to come to it: it will be.
+waiting = "Sent. It will go through in a little while."

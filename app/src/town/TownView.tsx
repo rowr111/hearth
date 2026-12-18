@@ -6,8 +6,8 @@
 
 import {
   type MouseEvent,
-  type PointerEvent,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -16,37 +16,29 @@ import {
 import { TOWN_ART, TOWN_CARDS, TOWN_MAP, TOWN_STATE } from "../asking/api";
 import { useAsked, useLoaded } from "../asking/asking";
 import { askOnce } from "../asking/fetching";
+import { useDismiss } from "../browser/dismiss";
 import { LESS_MOTION, useMedia } from "../browser/media";
 import type { TownCards, TownWords } from "../data/town";
 import { door, playable, putOn } from "../sound/town";
 import { askTune } from "../sound/tunes";
-import { NARROW, type Point, pinched } from "./canvas/camera";
-import { BUBBLE_MS, type Drawn, TownDrawing } from "./canvas/draw";
+import { NARROW } from "./canvas/camera";
+import { BUBBLE_MS, type DrawnView, TownDrawing } from "./canvas/draw";
 import { type Pictures, townPictures } from "./canvas/pictures";
 import {
   cardPlace,
   clickableAt,
-  everyClickable,
   frameNumber,
   nameOf,
+  roomIn,
   roomOf,
   viewOf,
   withAsked,
 } from "./canvas/scene";
 import type { Art, Placed, TownMap, TownState } from "./canvas/types";
-import {
-  BookshelfPopup,
-  type CardName,
-  CratePopup,
-  FramePopup,
-  JukeboxPopup,
-  POPUPS,
-  type PopupName,
-  StoragePopup,
-  TownCard,
-  WritingPopup,
-} from "./cards/Cards";
-import { clickedHints, hintsSeen, keepClickedHints, seeHints } from "./hints";
+import { type CardName, TownCard } from "./cards/Cards";
+import { isPopup, type OpenPopup, TownPopup } from "./cards/Popups";
+import { useGestures } from "./gestures";
+import { useHints } from "./hints";
 import { newPins, seePins } from "./pins";
 
 // How often to ask how the resident is, and to retry a failed first load, in ms.
@@ -54,8 +46,6 @@ export const STATE_EVERY_MS = 1000;
 const RETRY_MS = 2000;
 // Where a thing's name shows from the pointer, in pixels.
 const BY_POINTER = { left: 14, top: 20 };
-// How far a press moves, in pixels, before it drags rather than clicks.
-const DRAGS_FROM = 6;
 
 type Card = { placed: Placed; name: CardName; cards: TownCards };
 
@@ -75,28 +65,15 @@ export function TownView({ words }: { words?: TownWords }) {
   // The view shown: "town" or a place's room; null until hearth first answers.
   const [chosen, setChosen] = useState<string | null>(null);
   const [card, setCard] = useState<Card | null>(null);
-  // The popup open, if any, with the cards, and for a frame, which one.
-  const [popup, setPopup] = useState<{
-    name: PopupName;
-    cards: TownCards;
-    frame: number;
-  } | null>(null);
-  // Whether the hints show, and whether their marks hold still (as the device's
-  // prefers-reduced-motion setting asks).
-  const [hinting, setHinting] = useState(() => !hintsSeen());
+  const [popup, setPopup] = useState<OpenPopup | null>(null);
+  const { hinting, found, hintFound, toggleHints } = useHints(town);
+  // Whether the hint marks hold still, as prefers-reduced-motion asks.
   const still = useMedia(LESS_MOTION);
-  // The things clicked while the hints show, whose "?" is gone.
-  const [found, setFound] = useState(clickedHints);
   // The clickable thing the mouse is over, if any.
   const [hovered, setHovered] = useState<Placed | null>(null);
   // Whether the camera is on (on a phone), and whether it follows the resident.
   const narrow = useMedia(NARROW);
   const [following, setFollowing] = useState(true);
-  // The fingers (or the mouse) down on the town, each where it last moved it from;
-  // whether they dragged or pinched; and where a pinch began.
-  const touches = useRef(new Map<number, Point>());
-  const dragged = useRef(false);
-  const pinch = useRef<{ apart: number; zoom: number } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -105,23 +82,51 @@ export function TownView({ words }: { words?: TownWords }) {
   // Where the mouse last was over the frame, for the name by it.
   const pointer = useRef({ left: 0, top: 0 });
   const drawing = useRef<TownDrawing | null>(null);
-  // What the drawing reads each frame, kept current; and, to tell what changed, the
-  // state before and when the latest choice was made.
-  const stateNow = useRef<TownState | null>(null);
-  const viewNow = useRef<string | null>(null);
+  // Until when the thought bubble shows; and, to tell what changed, the state
+  // before and when the latest choice was made.
   const bubbleUntil = useRef(0);
-  const hintsNow = useRef(false);
-  const foundNow = useRef<ReadonlySet<string>>(new Set());
-  const stillNow = useRef(false);
   const before = useRef<TownState | null>(null);
   const lastThought = useRef<number | null>(null);
   // The sitting whose tune was last asked for (its tune and when it sat down).
   const sitting = useRef<string | null>(null);
-  stateNow.current = state ?? null;
-  viewNow.current = chosen;
-  hintsNow.current = hinting;
-  foundNow.current = found;
-  stillNow.current = still;
+  // Whether the town is on the page, for a tune whose notes come after it is left.
+  const onPage = useRef(false);
+  // Set while the tab is hidden, until the next state: a move made meanwhile is
+  // long over, so no door plays for it.
+  const missed = useRef(false);
+  // Clicks on things with cards, counted, so only the latest one's card opens, and
+  // none once the visitor has moved on (see closeCard).
+  const clicks = useRef(0);
+  // The town's fit the open card was placed for (see fitOf).
+  const cardFit = useRef("");
+
+  // The card closed, and one still being asked for never opened.
+  function closeCard() {
+    clicks.current += 1;
+    setCard(null);
+  }
+
+  // Dragged or pinched: `following` goes by the camera, which a drag (not a pinch)
+  // stops following, and the card closes.
+  function dragged() {
+    setFollowing(drawing.current?.camera.following ?? true);
+    closeCard();
+  }
+  const gestures = useGestures(() => drawing.current?.camera, narrow, dragged);
+
+  useEffect(() => {
+    onPage.current = true;
+    function hidden() {
+      if (document.hidden) {
+        missed.current = true;
+      }
+    }
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      onPage.current = false;
+      document.removeEventListener("visibilitychange", hidden);
+    };
+  }, []);
 
   // A new state: the view and the door go in or out with it, and a new choice
   // shows the thought bubble.
@@ -144,12 +149,15 @@ export function TownView({ words }: { words?: TownWords }) {
       }
       return current;
     });
-    // Going in or out, not what was so when the page first looked, opens the door.
-    if (moved) {
+    // Going in or out, not what was so when the page first looked or the tab was
+    // shown again, opens the door.
+    if (moved && !missed.current) {
       door();
     }
-    // A choice just made, not one from before the page or the tab was looked at,
-    // shows the thought bubble.
+    if (!document.hidden) {
+      missed.current = false;
+    }
+    // A choice made just now, not before the page was looked at, shows the bubble.
     const thought = state.thought;
     if (
       thought !== null &&
@@ -180,9 +188,46 @@ export function TownView({ words }: { words?: TownWords }) {
         }
         return;
       }
-      putOn(jukebox.tune);
+      if (onPage.current && sitting.current === now) {
+        putOn(jukebox.tune);
+      }
     });
   }, [state]);
+
+  // The open card beside its thing, as the town is fitted in `drawn`.
+  const placeCard = useEffectEvent((drawn: DrawnView) => {
+    if (card && town) {
+      cardFit.current = fitOf(drawn);
+      placeBeside(
+        cardRef.current,
+        card.placed,
+        town,
+        canvasRef.current,
+        frameRef.current,
+        drawn,
+      );
+    }
+  });
+
+  // One frame of the town at `time`, as the latest render has it; an open card
+  // moves with its thing when the town is fitted anew (a resized window).
+  const drawFrame = useEffectEvent((drawer: TownDrawing, time: number) => {
+    if (state && chosen !== null) {
+      drawer.draw(time, {
+        state,
+        view: chosen,
+        news: newPins(state.pins),
+        bubbleUntil: bubbleUntil.current,
+        hints: hinting,
+        clicked: found,
+        still,
+      });
+    }
+    const drawn = drawer.drawn;
+    if (card && drawn && fitOf(drawn) !== cardFit.current) {
+      placeCard(drawn);
+    }
+  });
 
   // The town drawn a frame at a time, the next asked for first, so one that goes
   // wrong never stops it.
@@ -199,23 +244,12 @@ export function TownView({ words }: { words?: TownWords }) {
     let next = 0;
     function drawAt(time: number) {
       next = requestAnimationFrame(drawAt);
-      const shownState = stateNow.current;
-      const view = viewNow.current;
-      if (shownState && view !== null) {
-        drawer.draw(time, {
-          state: shownState,
-          view,
-          news: newPins(shownState.pins),
-          bubbleUntil: bubbleUntil.current,
-          hints: hintsNow.current,
-          clicked: foundNow.current,
-          still: stillNow.current,
-        });
-      }
+      drawFrame(drawer, time);
     }
     next = requestAnimationFrame(drawAt);
     return () => {
       cancelAnimationFrame(next);
+      drawer.stop();
       drawing.current = null;
     };
   }, [town]);
@@ -224,7 +258,7 @@ export function TownView({ words }: { words?: TownWords }) {
   // camera follow the resident again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: on each change of view
   useEffect(() => {
-    setCard(null);
+    closeCard();
     setHovered(null);
     drawing.current?.camera.follow();
     setFollowing(true);
@@ -237,41 +271,14 @@ export function TownView({ words }: { words?: TownWords }) {
     }
   }, [card]);
 
-  // A click anywhere else, or Escape, closes the card.
-  useEffect(() => {
-    if (!card) {
-      return;
-    }
-    function away(event: globalThis.MouseEvent) {
-      const target = event.target as Node;
-      if (target !== canvasRef.current && !cardRef.current?.contains(target)) {
-        setCard(null);
-      }
-    }
-    function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setCard(null);
-      }
-    }
-    document.addEventListener("click", away);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("click", away);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [card]);
+  // A click anywhere but the town and the card, or Escape, closes the card.
+  useDismiss(card !== null, [canvasRef, cardRef], closeCard);
 
-  // The card beside the thing clicked.
+  // The card beside the thing clicked, as soon as it shows.
   useLayoutEffect(() => {
-    if (card && town) {
-      placeBeside(
-        cardRef.current,
-        card.placed,
-        town,
-        canvasRef.current,
-        frameRef.current,
-        drawing.current?.drawn,
-      );
+    const drawn = drawing.current?.drawn;
+    if (card && town && drawn) {
+      placeCard(drawn);
     }
   }, [card, town]);
 
@@ -281,41 +288,6 @@ export function TownView({ words }: { words?: TownWords }) {
       placeByPointer(nameRef.current, frameRef.current, pointer.current);
     }
   }, [hovered]);
-
-  // The hints seen: hidden, and this browser remembers it.
-  function hintsDone() {
-    setHinting(false);
-    seeHints();
-  }
-
-  // The things found, whose "?" is gone, kept so in this browser.
-  function keepFound(next: Set<string>) {
-    setFound(next);
-    keepClickedHints(next);
-  }
-
-  // A marked thing clicked: its "?" goes, and once every one in the town and its
-  // rooms has, the hints are done.
-  function hintFound(placed: Placed) {
-    if (!town || found.has(placed.name)) {
-      return;
-    }
-    const next = new Set(found).add(placed.name);
-    keepFound(next);
-    if (everyClickable(town).every((name) => next.has(name))) {
-      hintsDone();
-    }
-  }
-
-  // The "?" on the frame: the hints hidden, or shown again, every one.
-  function toggleHints() {
-    if (hinting) {
-      hintsDone();
-    } else {
-      keepFound(new Set());
-      setHinting(true);
-    }
-  }
 
   // The clickable thing under the pointer, if any.
   function hit(event: MouseEvent<HTMLCanvasElement>): Placed | null {
@@ -334,75 +306,6 @@ export function TownView({ words }: { words?: TownWords }) {
     );
   }
 
-  // A finger (or the mouse) down on the town, through the camera.
-  function pressed(event: PointerEvent<HTMLCanvasElement>) {
-    const camera = drawing.current?.camera;
-    if (!narrow || !camera) {
-      return;
-    }
-    if (touches.current.size === 0) {
-      dragged.current = false;
-    }
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    touches.current.set(event.pointerId, {
-      x: event.clientX,
-      y: event.clientY,
-    });
-    if (touches.current.size === 2) {
-      pinch.current = { apart: apart(touches.current), zoom: camera.zoom };
-    }
-  }
-
-  // Moved: alone, past DRAGS_FROM, it drags the town and the camera stops
-  // following; with another, the two zoom it about the point between them.
-  function dragging(event: PointerEvent<HTMLCanvasElement>) {
-    const camera = drawing.current?.camera;
-    const from = touches.current.get(event.pointerId);
-    if (!camera || !from) {
-      return;
-    }
-    const to = { x: event.clientX, y: event.clientY };
-    if (touches.current.size === 1) {
-      if (
-        !dragged.current &&
-        Math.hypot(to.x - from.x, to.y - from.y) < DRAGS_FROM
-      ) {
-        return;
-      }
-      touches.current.set(event.pointerId, to);
-      camera.panBy(to.x - from.x, to.y - from.y);
-      setFollowing(false);
-    } else {
-      touches.current.set(event.pointerId, to);
-      const began = pinch.current;
-      const [one, two] = [...touches.current.values()];
-      if (!began?.apart || !one || !two) {
-        return;
-      }
-      const box = event.currentTarget.getBoundingClientRect();
-      const level = pinched(
-        camera.zoomLevels,
-        began.zoom,
-        began.apart,
-        apart(touches.current),
-      );
-      camera.zoomAbout(level, {
-        x: (one.x + two.x) / 2 - box.left,
-        y: (one.y + two.y) / 2 - box.top,
-      });
-    }
-    dragged.current = true;
-    setCard(null);
-  }
-
-  // A finger (or the mouse) let go of the town.
-  function released(event: PointerEvent<HTMLCanvasElement>) {
-    touches.current.delete(event.pointerId);
-    if (touches.current.size < 2) {
-      pinch.current = null;
-    }
-  }
-
   // Back to the resident, following it again.
   function followAgain() {
     if (away && state && town) {
@@ -412,29 +315,33 @@ export function TownView({ words }: { words?: TownWords }) {
     setFollowing(true);
   }
 
-  // Ask hearth for the cards, fresh, and show the one a clicked thing shows.
+  // Ask hearth for the cards, fresh, and show the one a clicked thing shows, unless
+  // the visitor has clicked again or moved on meanwhile.
   async function showCard(placed: Placed, name: keyof TownCards) {
+    clicks.current += 1;
+    const click = clicks.current;
+    // A gallery frame's number, in the view clicked.
+    const view = drawing.current?.drawn?.view;
+    const frame = view ? frameNumber(view, placed) : 0;
     const cards = await askOnce<TownCards>(TOWN_CARDS);
-    if (cards === null) {
+    if (cards === null || click !== clicks.current) {
       return;
     }
     if (isPopup(name)) {
       setCard(null);
-      const view = drawing.current?.drawn?.view;
-      setPopup({ name, cards, frame: view ? frameNumber(view, placed) : 0 });
+      setPopup({ name, cards, frame });
       return;
     }
     setCard({ placed, name, cards });
-    // The noticeboard's card shows what is pinned: none of it is new any more.
-    if (placed.name === "noticeboard" && stateNow.current) {
-      seePins(stateNow.current.pins);
+    // The noticeboard's card shows its pins: none of them is new any more.
+    if (name === "board") {
+      seePins(cards.board.items.map((pin) => pin.id));
     }
   }
 
   function clicked(event: MouseEvent<HTMLCanvasElement>) {
     // The end of a drag or a pinch is not a click on what is under it.
-    if (dragged.current) {
-      dragged.current = false;
+    if (gestures.wasDrag()) {
       return;
     }
     const placed = hit(event);
@@ -446,10 +353,10 @@ export function TownView({ words }: { words?: TownWords }) {
       void showCard(placed, placed.card);
     } else if (placed?.place) {
       // A building: its room, whether the resident is there or not.
-      setCard(null);
+      closeCard();
       setChosen(placed.place);
     } else {
-      setCard(null);
+      closeCard();
     }
   }
 
@@ -467,8 +374,7 @@ export function TownView({ words }: { words?: TownWords }) {
 
   // The button shows while there is a room to go to or come out of.
   const room = town && chosen !== null ? roomOf(town.map, chosen) : null;
-  const inRoom =
-    town && state?.inside ? (town.map.rooms[state.inside] ?? null) : null;
+  const inRoom = town && state ? roomIn(town.map, state) : null;
   // A room the resident is not in, shown: on a phone, the way back to it shows.
   const away = room !== null && chosen !== state?.inside;
   // The frame shows once there is a town to draw, not as an empty square before.
@@ -486,11 +392,11 @@ export function TownView({ words }: { words?: TownWords }) {
         height={32}
         ref={canvasRef}
         onClick={clicked}
-        onPointerDown={pressed}
-        onPointerUp={released}
-        onPointerCancel={released}
+        onPointerDown={gestures.pressed}
+        onPointerUp={gestures.released}
+        onPointerCancel={gestures.released}
         onPointerMove={(event) => {
-          dragging(event);
+          gestures.dragging(event);
           const placed = hit(event);
           event.currentTarget.style.cursor = placed ? "pointer" : "";
           // Its name, for a mouse alone: a touch has nothing to hover with.
@@ -553,38 +459,9 @@ export function TownView({ words }: { words?: TownWords }) {
       >
         {card && <TownCard name={card.name} cards={card.cards} />}
       </div>
-      <WritingPopup
-        card={popup?.name === "writing" ? popup.cards.writing : null}
-        onClose={() => setPopup(null)}
-      />
-      <BookshelfPopup
-        card={popup?.name === "books" ? popup.cards.books : null}
-        onClose={() => setPopup(null)}
-      />
-      <FramePopup
-        card={popup?.name === "frame" ? popup.cards.frame : null}
-        frame={popup?.frame ?? 0}
-        onClose={() => setPopup(null)}
-      />
-      <StoragePopup
-        card={popup?.name === "storage" ? popup.cards.storage : null}
-        onClose={() => setPopup(null)}
-      />
-      <JukeboxPopup
-        card={popup?.name === "jukebox" ? popup.cards.jukebox : null}
-        onClose={() => setPopup(null)}
-      />
-      <CratePopup
-        card={popup?.name === "crate" ? popup.cards.crate : null}
-        onClose={() => setPopup(null)}
-      />
+      {popup && <TownPopup popup={popup} onClose={() => setPopup(null)} />}
     </div>
   );
-}
-
-// Whether a card opens in a popup, not beside what was clicked.
-function isPopup(name: keyof TownCards): name is PopupName {
-  return (POPUPS as readonly string[]).includes(name);
 }
 
 // Put `element` beside `placed`, as a card is: to its right, or else its left.
@@ -594,7 +471,7 @@ function placeBeside(
   town: Pictures,
   canvas: HTMLCanvasElement | null,
   frame: HTMLElement | null,
-  drawn: Drawn | null | undefined,
+  drawn: DrawnView | null | undefined,
 ) {
   const image = town.objects[placed.name];
   if (!element || !canvas || !frame || !drawn || !image) {
@@ -618,6 +495,12 @@ function placeBeside(
   element.style.top = `${at.top}px`;
 }
 
+// What a card's place depends on as the town is fitted: its scale, the screen's
+// ratio, and where the canvas starts on the view.
+function fitOf(drawn: DrawnView): string {
+  return `${drawn.scale} ${drawn.ratio} ${drawn.offset.x} ${drawn.offset.y}`;
+}
+
 // Put `element` (a thing's name) just below and right of the pointer, never past
 // the frame's right edge.
 function placeByPointer(
@@ -632,10 +515,4 @@ function placeByPointer(
   const left = Math.max(0, Math.min(pointer.left + BY_POINTER.left, most));
   element.style.left = `${left}px`;
   element.style.top = `${pointer.top + BY_POINTER.top}px`;
-}
-
-// How far apart the first two fingers down are (0 with fewer).
-function apart(touches: Map<number, Point>): number {
-  const [one, two] = [...touches.values()];
-  return one && two ? Math.hypot(two.x - one.x, two.y - one.y) : 0;
 }

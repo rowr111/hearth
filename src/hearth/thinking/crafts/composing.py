@@ -1,0 +1,373 @@
+"""Making up a tune at the workshop's keyboard with the big model only, then going
+back over it as its notes and a plain description, as it cannot hear. What it plays
+is its own, kept to what suits a gentle, all-ages town.
+"""
+
+import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from hearth.making.tunes import (
+    DEFAULT_SOUND,
+    DEFAULT_TEMPO,
+    FASTEST,
+    HIGHEST,
+    IN_JUKEBOX,
+    LONGEST,
+    LOWEST,
+    MOST_CHORD,
+    MOST_NOTES,
+    MOST_PHRASES,
+    MOST_REMARKS,
+    MOST_REWORKINGS,
+    MOST_SECONDS,
+    SHORTEST,
+    SLOWEST,
+    SOUNDS,
+    Tune,
+)
+from hearth.making.unread import Unread
+from hearth.making.works import MOST_TITLE_CHARS, MUSIC, Work
+from hearth.resident.identity import Identity
+from hearth.thinking.answers import INTEGER, STRING, json_object, object_schema, texts
+from hearth.thinking.brain import ModelThinker, Question
+from hearth.thinking.crafts.about import ABOUT_PROPERTY, about_ask, read_about
+from hearth.thinking.crafts.workshop import (
+    MENDING_PROPERTIES,
+    LookedBack,
+    Showing,
+    mending_ask,
+    numbered_lines,
+    unused_title,
+)
+from hearth.thinking.prompts import AtWork, bulleted, introduction
+from hearth.toml_files import is_whole
+from hearth.words import join, times
+
+log = logging.getLogger(__name__)
+
+# Room for the big model to think, and then to write a tune of up to MOST_NOTES
+# notes, or what it would change in one.
+COMPOSE_MAX_TOKENS = 12000
+LISTEN_MAX_TOKENS = 8000
+# How it is asked whether to put a tune in the jukebox, and what comes out.
+JUKEBOX = Showing(
+    kind=MUSIC,
+    put="jukebox",
+    take="take_out",
+    heading=f"The {IN_JUKEBOX} places in your gallery's jukebox:",
+    slot="place",
+    offer="put it in your gallery's jukebox, for anyone who visits to play",
+    not_shown="is not in it",
+    kept="the record crate beside it",
+    what="tune",
+    away="the record crate",
+    verb="put it in",
+    named=lambda work: f'"{work.title}", {work.form}',
+)
+# The tune's form, title, text, the tune it reworked (0 for none) and what it's
+# about; then, going back over it, its mending, the jukebox, and what comes out.
+COMPOSE_SCHEMA = object_schema(
+    {
+        "form": STRING,
+        "title": STRING,
+        "tune": STRING,
+        "rework": INTEGER,
+        **ABOUT_PROPERTY,
+    }
+)
+LISTEN_SCHEMA = object_schema({**MENDING_PROPERTIES, **JUKEBOX.properties})
+
+# How a tune is written, as the resident is told it.
+HOW_TO_PLAY = f"""\
+You play by writing lines, one at a time. The keyboard has a few sounds: \
+{join(SOUNDS)}.
+
+sound SOUND        the sound the melody is played on ({DEFAULT_SOUND} if you leave \
+it out)
+under sound SOUND  the sound the under part is played on, if it is another
+tempo N            how many beats a minute, from {SLOWEST} to {FASTEST} \
+({DEFAULT_TEMPO} if you leave it out)
+melody NOTES...    a phrase of the melody; its phrases are played in order
+under NOTES...     a phrase of a part played under the melody, from the start, at \
+the same time
+
+Each note is a pitch and how many beats it lasts, after a colon: E5:1. A pitch is a \
+letter, A to G, a sharp (#) or a flat (b) if it has one, and its octave, from \
+{LOWEST} to {HIGHEST} (C4 is the middle C). rest:2 is a rest of two beats, and \
+[C3 E3 G3]:4 a chord, of at most {MOST_CHORD} pitches. A length is a whole number of \
+beats, a fraction or a decimal (1, 1/2, 1.5, 1/3), from {SHORTEST} to {LONGEST} \
+beats, in steps of a 24th of a beat. A line beginning with # is a remark to \
+yourself, never played: remarks help you find your way around a tune when you come \
+back to it.
+
+For example:
+sound bell
+under sound piano
+tempo 92
+# the first phrase, rising
+melody E5:1 G5:1 A5:2 rest:1 G5:1 E5:2
+melody C5:2 D5:1 E5:1 C5:4
+under [C3 G3]:4 [A2 E3]:4 [F2 C3]:4 [G2 D3]:4
+
+At most {MOST_NOTES} notes, rests and chords in all, {MOST_PHRASES} phrases and \
+{MOST_REMARKS} remarks; the melody at most {MOST_SECONDS} seconds long at its tempo, \
+and the under part no longer than the melody.
+
+The keyboard is old and battered: its sounds are a little rough at the edges, and a \
+little out of tune with one another."""
+
+
+@dataclass(frozen=True, slots=True)
+class TuneContext:
+    """What it has to go on at the keyboard; `earlier` is newest first, and `to_rework`
+    is offered by number, from 1."""
+
+    at_work: AtWork
+    last: Work | None = None
+    earlier: Sequence[Work] = ()
+    to_rework: Sequence[Work] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Composed:
+    """What it made up; `rework` is the reworked tune's number, or 0 for a new one."""
+
+    form: str
+    title: str
+    text: str
+    rework: int = 0
+    about: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ListenContext:
+    """Going back over a tune; `jukebox` is what is in each of its places, from 1."""
+
+    composed: Composed
+    tune: Tune
+    unread: Sequence[Unread] = ()
+    description: Sequence[str] = ()
+    reworks: Work | None = None
+    jukebox: Mapping[int, Work] = field(default_factory=dict)
+
+
+class Composer(Protocol):
+    def can_play(self) -> bool:
+        """Whether its model is within the day's allowance, to make up a tune now."""
+        ...
+
+    def compose(self, context: TuneContext) -> Composed | None:
+        """A tune, or None if nothing comes."""
+        ...
+
+    def listen(self, context: ListenContext) -> LookedBack | None:
+        """What it makes of its tune; None leaves it as it is, in the record crate."""
+        ...
+
+
+# The scripted composer's tune.
+SCRIPTED = (
+    "sound piano\n"
+    "tempo 96\n"
+    "melody C4:1 E4:1 G4:2\n"
+    "melody A4:1 G4:1 E4:2\n"
+    "melody D4:1 E4:1 C4:4\n"
+    "under [C3 G3]:4 [F3 C4]:4 [G2 D3]:2 [C3 G3]:2"
+)
+
+
+class ScriptedComposer:
+    """A plain little tune under a title not used lately, left as it is; for testing."""
+
+    def can_play(self) -> bool:
+        return True
+
+    def compose(self, context: TuneContext) -> Composed | None:
+        title = unused_title("A little tune", (context.last, *context.earlier))
+        return Composed("a little tune", title, SCRIPTED)
+
+    def listen(self, context: ListenContext) -> LookedBack | None:
+        return None
+
+
+@dataclass(frozen=True, slots=True)
+class ModelComposer(ModelThinker):
+    """With the big model only, so it does not play once that is past the allowance."""
+
+    def can_play(self) -> bool:
+        return self.brain.can_ask_big_model()
+
+    def compose(self, context: TuneContext) -> Composed | None:
+        text = self.brain.ask_big_model(
+            Question(
+                system=compose_system_prompt(self.identity, self.held_texts),
+                prompt=compose_prompt(context),
+                max_tokens=COMPOSE_MAX_TOKENS,
+                schema=COMPOSE_SCHEMA,
+                doing="make up a tune",
+                to="make up a tune",
+            )
+        )
+        return parse_composed(text) if text is not None else None
+
+    def listen(self, context: ListenContext) -> LookedBack | None:
+        text = self.brain.ask_big_model(
+            Question(
+                system=listen_system_prompt(self.identity, self.held_texts),
+                prompt=listen_prompt(context),
+                max_tokens=LISTEN_MAX_TOKENS,
+                schema=LISTEN_SCHEMA,
+                doing="go back over its tune",
+                to="make up a tune",
+            )
+        )
+        return JUKEBOX.look_back(text) if text is not None else None
+
+
+def compose_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
+    return (
+        f"{introduction(identity, lines)}\n\n"
+        "You are at the battered old keyboard in your workshop, making up a tune of "
+        "your own: whatever you like, however you like. It is yours: no one asked "
+        "for it, and anyone who visits your town may hear it, so keep it to what "
+        "suits a gentle town where anyone, of any age, might listen. Make up "
+        "something new: never a tune you know, of anyone else's, and never a copy "
+        "of one of yours, though you may come back to what matters to you. Give it "
+        f"a title, under {MOST_TITLE_CHARS} characters, and name its form in a word "
+        'or two, as you would in a sentence ("a lullaby", "a march").\n\n'
+        "Or, when you are offered tunes of your own to go back to, you may rework "
+        "one of them instead: write it out whole again, as you would have it now, "
+        "under its title or a new one. Its version before stays as it was. A tune "
+        f"can be reworked at most {MOST_REWORKINGS} times.\n\n"
+        f"{HOW_TO_PLAY}"
+    )
+
+
+def compose_prompt(context: TuneContext) -> str:
+    parts = context.at_work.lines()
+    numbers = {work.id: n for n, work in enumerate(context.to_rework, start=1)}
+    if context.last is not None:
+        last = context.last
+        parts += ["", "The last tune you made up:", _offered(last, numbers) + ":"]
+        parts.append(last.body)
+    parts += bulleted(
+        "What you made up before that:",
+        (f'"{work.title}", {work.form}' for work in context.earlier),
+    )
+    if context.last is None:
+        parts += ["", "You have not made up a tune before."]
+    others = [
+        work
+        for work in context.to_rework
+        if context.last is None or work.id != context.last.id
+    ]
+    if others:
+        parts += ["", "Tunes of yours you may go back to and rework, by number:"]
+        for work in others:
+            parts += ["", _offered(work, numbers) + ":", work.body]
+    if numbers:
+        parts += [
+            "",
+            (
+                "Answer with its form, its title and the tune itself, and as "
+                "rework, the number of the tune you went back to, or 0 for a new "
+                f"one. {about_ask(context.at_work.interests)}"
+            ),
+        ]
+    else:
+        parts += [
+            "",
+            (
+                "Answer with its form, its title and the tune itself, and 0 as "
+                f"rework. {about_ask(context.at_work.interests)}"
+            ),
+        ]
+    return "\n".join(parts)
+
+
+def _offered(work: Work, numbers: dict[int, int]) -> str:
+    """A tune by title and form, with its number and reworkings if it is offered."""
+    named = f'"{work.title}", {work.form}'
+    if work.id not in numbers:
+        return named
+    reworked = ""
+    if work.reworked:
+        reworked = f", reworked {times(work.reworked)} already"
+    return f"{numbers[work.id]}. {named} (you may rework it{reworked})"
+
+
+def listen_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
+    return (
+        f"{introduction(identity, lines)}\n\n"
+        "You are at the battered old keyboard in your workshop, going back over the "
+        "tune you have just made up. You cannot hear it, so you take it in as its "
+        "notes, read back, and as a plain description of how it goes. You may leave "
+        "it as it is, or mend it: change a line where it is, by its number (to "
+        "change its notes, or to take it out), and add lines, played after all the "
+        "rest, written as you wrote it; a sound or a tempo added changes the "
+        "tune's. Keep it to what suits a gentle town where anyone, of any age, "
+        "might listen.\n\n"
+        f"{HOW_TO_PLAY}"
+    )
+
+
+def read_back(tune: Tune, unread: Sequence[Unread] = ()) -> list[str]:
+    """A tune read back, as it cannot hear it: sounds and tempo, then numbered lines."""
+    lines = [f"sound {tune.sound}"]
+    if tune.under_sound is not None:
+        lines.append(f"under sound {tune.under_sound}")
+    lines.append(f"tempo {tune.tempo}")
+    return lines + numbered_lines(tune.lines, unread, "played")
+
+
+def listen_prompt(context: ListenContext) -> str:
+    composed, tune = context.composed, context.tune
+    reworked = ""
+    if context.reworks is not None:
+        reworked = f', reworked from your tune "{context.reworks.title}"'
+    parts = [f'Your tune, "{composed.title}", {composed.form}{reworked}, read back:']
+    parts.append("")
+    parts += read_back(tune, context.unread)
+    parts += ["", "How it goes:", *(f"- {line}" for line in context.description)]
+    parts += JUKEBOX.lines(context.jukebox)
+    parts += [
+        "",
+        (
+            "Go over it. As impression, say in a sentence or two what you make of "
+            "it, as you go over it. Give its title: the same, or a better one now "
+            "you have been over it. "
+            f"{mending_ask('play after all the rest')} {_jukebox_ask(context)}"
+        ),
+    ]
+    return "\n".join(parts)
+
+
+def _jukebox_ask(context: ListenContext) -> str:
+    """Asks about the jukebox, or tells a reworking that it takes its tune's place."""
+    reworks = context.reworks
+    if reworks is not None and reworks.slot is not None:
+        return (
+            f'Your tune "{reworks.title}" is in place {reworks.slot} of your '
+            "jukebox, so this version takes its place there: as jukebox, true; "
+            "as take_out, 0."
+        )
+    return JUKEBOX.ask(context.jukebox)
+
+
+def parse_composed(text: str) -> Composed | None:
+    """What it made up; None, logged, if not the JSON asked for or anything is empty."""
+    data = json_object(text, "tune")
+    if data is None:
+        return None
+    said = texts(data, "form", "title", "tune")
+    if said is None or not all(said):
+        log.warning("The tune could not be read: something was missing or empty.")
+        return None
+    form, title, tune = said
+    # Which tune it reworked, if any; anything but a whole number is a new tune.
+    rework = data.get("rework", 0)
+    if not is_whole(rework):
+        rework = 0
+    return Composed(form, title, tune, rework, read_about(data.get("about")))

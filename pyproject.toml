@@ -24,13 +24,17 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "prek>=0.5.11",
+    "prek>=0.6.1",
     "pytest>=9.2.0",
     "pytest-xdist>=3.8.0",
+    "ruff>=0.17.8",
 ]
 
 [tool.ruff.lint]
-extend-select = ["I", "UP", "B"]
+extend-select = ["I", "UP", "B", "SIM", "C4", "RET", "RUF"]
+# Constant-first comparisons are kept where they read best: range checks such as
+# 0 <= x, and asserts on a constant such as BROKEN_SHARE == pytest.approx(1 / 3).
+ignore = ["SIM300"]
 
 [tool.pytest]
 testpaths = ["tests"]

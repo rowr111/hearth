@@ -43,8 +43,7 @@ class Snapshot:
 
 @dataclass(frozen=True, slots=True)
 class ActivityStats:
-    """How an activity has tended to leave the resident, compared with doing nothing:
-    the average difference in mood, and how often it was better or worse."""
+    """How an activity has tended to leave its mood, compared with doing nothing."""
 
     activity: str
     goes: int
@@ -54,8 +53,7 @@ class ActivityStats:
 
 
 class Growth:
-    """The resident's measurements (the measurements table), and its practice
-    counted from them."""
+    """The resident's measurements, and its practice counted from them."""
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
@@ -95,8 +93,7 @@ class Growth:
             )
 
     def stats(self) -> list[ActivityStats]:
-        """How each activity has tended to leave the resident compared with doing
-        nothing, most practiced first."""
+        """How each activity has tended to leave it, most practiced first."""
         rows = self.conn.execute(
             """
             SELECT activity,
@@ -112,8 +109,7 @@ class Growth:
         return [from_row(ActivityStats, row) for row in rows]
 
     def time_spent(self, start: datetime, end: datetime) -> dict[str, timedelta]:
-        """How long each activity took, in all, of those finished from `start` up to
-        `end`, by label."""
+        """Total time per activity label, of those finished from `start` up to `end`."""
         rows = self.conn.execute(
             "SELECT activity, started_at, at FROM measurements WHERE at >= ? AND at < ?",
             (db_time(start), db_time(end)),
@@ -125,8 +121,7 @@ class Growth:
         return spent
 
     def lifts(self, start: datetime, end: datetime) -> dict[str, float]:
-        """How much each activity finished from `start` up to `end` changed mood, on
-        average over those goes, against doing nothing, by label."""
+        """Mean mood change over doing nothing, by activity, from `start` to `end`."""
         rows = self.conn.execute(
             """
             SELECT activity, AVG(mood_after - mood_if_idle) AS lift FROM measurements
@@ -154,9 +149,8 @@ class Growth:
         latest: int,
         excluding: Collection[str] = (),
     ) -> float | None:
-        """How big a go's effect on mood must be, either way, to be among the biggest
-        `share` of its `latest` goes, not counting `excluding`; None until `at_least`
-        are measured, so `latest` should be at least that."""
+        """How big a mood effect must be, either way, to be in the top `share` of the
+        `latest` goes but `excluding`; None until `at_least` are measured."""
         rows = self.conn.execute(
             "SELECT activity, mood_after - mood_if_idle AS change FROM measurements "
             "ORDER BY id DESC"

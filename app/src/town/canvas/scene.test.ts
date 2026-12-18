@@ -14,12 +14,16 @@ import {
   clickables,
   everyClickable,
   figureAt,
+  frameContents,
   frameNumber,
   framesOf,
   hintMarks,
   IDLE_FRAME_MS,
   inBed,
   nameOf,
+  roomIn,
+  type Shown,
+  SLEEP_BOB_MS,
   seatOf,
   shownAs,
   spotIn,
@@ -104,6 +108,8 @@ it("shows the room it is in, if the map has one, or else the town", () => {
   expect(viewOf(MAP, state({ inside: "home" }))).toBe("home");
   expect(viewOf(MAP, state({ inside: "workshop" }))).toBe("town");
   expect(viewOf(MAP, state())).toBe("town");
+  expect(roomIn(MAP, state({ inside: "home" }))).toBe(DEN);
+  expect(roomIn(MAP, state({ inside: "workshop" }))).toBeNull();
 });
 
 it("stands at what it is doing, by the door, or in the middle", () => {
@@ -369,6 +375,137 @@ it("puts a hint's point just above the middle of each clickable thing's own top"
   const [den] = MAP.objects;
   const top = view({ objects: [{ ...den, y: 0 } as Placed] });
   expect(hintMarks(town, top)).toEqual([{ x: 32 + 28 - 16, y: 0 }]);
+});
+
+// The town with a noticeboard, and the marks and bubble drawn over things.
+const MARKED: Pictures = {
+  ...TOWN,
+  map: {
+    ...MAP,
+    objects: [
+      ...MAP.objects,
+      { name: "noticeboard", x: 5, y: 5, card: "board" },
+    ],
+  },
+  objects: { ...TOWN.objects, noticeboard: sized(32, 32) },
+  thinking: sized(32, 32),
+  inside: sized(32, 32),
+  newMark: sized(32, 32),
+  hintMark: sized(32, 32),
+};
+
+// What is drawn: the town, with nothing new, no hints and no bubble, but for
+// `more`.
+function shown(more: Partial<Shown> = {}): Shown {
+  return {
+    state: state(),
+    view: "town",
+    news: false,
+    bubbleUntil: 0,
+    hints: false,
+    clicked: new Set(),
+    still: false,
+    ...more,
+  };
+}
+
+it("shows a face over the place it is in from outside, and nothing of it in a room it is not in", () => {
+  const home = state({ inside: "home" });
+  const outside = frameContents(MARKED, shown({ state: home }), null, 0, 0, 1);
+  expect(outside.figure).toBeNull();
+  expect(outside.marker).toEqual({ x: 2 * 32, y: (3 - 2) * 32 });
+  const bobbed = frameContents(
+    MARKED,
+    shown({ state: home }),
+    null,
+    SLEEP_BOB_MS,
+    0,
+    1,
+  );
+  expect(bobbed.marker?.y).toBe((3 - 2) * 32 - 1);
+  // Asleep, its z's show over its place instead.
+  const asleep = state({ inside: "home", asleep: true });
+  const dozing = frameContents(MARKED, shown({ state: asleep }), null, 0, 0, 1);
+  expect(dozing.marker).toBeNull();
+  expect(dozing.figure?.frame).toBe("asleep 0");
+  // A room it is not in shows without it.
+  const away = frameContents(MARKED, shown(), DEN, 0, 0, 1);
+  expect(away.figure).toBeNull();
+  expect(away.marker).toBeNull();
+});
+
+it("puts the noticeboard's ! in place of its ?, and holds the ? marks still if asked", () => {
+  const hinting = shown({ hints: true, clicked: new Set(["mailbox"]) });
+  const plain = frameContents(MARKED, hinting, null, SLEEP_BOB_MS, 0, 1);
+  expect(plain.news).toBeNull();
+  expect(plain.hints).toEqual(
+    hintMarks(MARKED, MARKED.map, new Set(["mailbox"])),
+  );
+  expect(plain.hintBob).toBe(1);
+  const news = frameContents(
+    MARKED,
+    { ...hinting, news: true, still: true },
+    null,
+    SLEEP_BOB_MS,
+    0,
+    1,
+  );
+  expect(news.news).toEqual({ x: 5 * 32, y: 4 * 32 - 1 });
+  expect(news.hints).toEqual(
+    hintMarks(MARKED, MARKED.map, new Set(["mailbox", "noticeboard"])),
+  );
+  expect(news.hintBob).toBe(0);
+  // The noticeboard is on the town, not in a room.
+  const home = state({ inside: "home" });
+  const inside = { ...hinting, state: home, news: true };
+  expect(frameContents(MARKED, inside, DEN, 0, 0, 1).news).toBeNull();
+});
+
+it("has the camera follow it, or the seat it sits in, or the face over its place", () => {
+  const seated: Pictures = {
+    ...MARKED,
+    objects: { ...MARKED.objects, beanbag: sized(64, 64) },
+  };
+  const reading = shown({
+    state: state({ inside: "home", activity: "read a book" }),
+  });
+  const inRoom = frameContents(seated, reading, DEN, 0, 0, 1);
+  expect(inRoom.figure).toBeNull();
+  expect(inRoom.focus).toEqual({ x: 6 * 32 + 32, y: 4 * 32 + 32 });
+  // From outside, the face over its place.
+  const outside = frameContents(seated, reading, null, 0, 0, 1);
+  expect(outside.focus).toEqual({ x: 2 * 32 + 16, y: (3 - 2) * 32 + 16 });
+  // Out in the town, itself.
+  const out = frameContents(seated, shown(), null, 0, 0, 1);
+  expect(out.focus).toEqual({
+    x: (out.figure?.x ?? 0) + 16,
+    y: (out.figure?.y ?? 0) + 16,
+  });
+  // A room it is not in: the room's middle.
+  const away = frameContents(seated, shown(), DEN, 0, 0, 1);
+  expect(away.focus).toEqual({
+    x: (DEN.width * 32) / 2,
+    y: (DEN.height * 32) / 2,
+  });
+});
+
+it("shows the thought bubble until its time, but never asleep or in bed", () => {
+  const thinking = shown({ bubbleUntil: 1000 });
+  expect(frameContents(MARKED, thinking, null, 0, 0, 1).bubble).toBe(true);
+  expect(frameContents(MARKED, thinking, null, 1000, 0, 1).bubble).toBe(false);
+  const asleep = { ...thinking, state: state({ asleep: true }) };
+  expect(frameContents(MARKED, asleep, null, 0, 0, 1).bubble).toBe(false);
+  const napping = state({ inside: "home", activity: "sleep" });
+  const inBedNow = frameContents(
+    MARKED,
+    { ...thinking, state: napping, view: "home" },
+    DEN,
+    0,
+    0,
+    1,
+  );
+  expect(inBedNow.figure).not.toBeNull();
+  expect(inBedNow.bubble).toBe(false);
 });
 
 it("lists every clickable thing in the town and its rooms", () => {

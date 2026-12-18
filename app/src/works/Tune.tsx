@@ -1,18 +1,34 @@
 // Tunes it made up, each with a Play button, and a reworked one's earlier versions.
 
-import { useEffect, useState } from "react";
-import type { PlayedWork } from "../data/shared";
+import { useEffect, useRef, useState } from "react";
+import type { PlayedWork, TuneWords } from "../data/shared";
 import { SaidText, Sentence, Status } from "../shown/shown";
-import { setSound, soundNow } from "../sound/ear";
+import { playThroughSilent, setSound, soundNow } from "../sound/ear";
 import { playTune, stopTune } from "../sound/tunes";
 
-// Which tune is playing (by its `at`), and ways to play, stop or stop all; leaving
-// the page stops it.
-export function usePlayer() {
-  const [playing, setPlaying] = useState<string | null>(null);
-  useEffect(() => stopTune, []);
+// The tune playing, by its version's number, and a way to play or stop one.
+export type Player = {
+  playing: number | null;
+  toggle: (tune: PlayedWork) => void;
+};
+
+// One player for a page's tunes. Leaving the page, or the popup, stops the tune it
+// played, never one put on from the jukebox.
+export function usePlayer(): Player {
+  const [playing, setPlaying] = useState<number | null>(null);
+  // The tune it started, until it is over, for the cleanup, which sees only the
+  // first render.
+  const started = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (started.current !== null) {
+        stopTune();
+      }
+    },
+    [],
+  );
   const toggle = (tune: PlayedWork) => {
-    const key = tune.at.datetime;
+    const key = tune.number;
     if (playing === key) {
       stopTune();
       return;
@@ -22,38 +38,34 @@ export function usePlayer() {
     if (soundNow() === "off") {
       setSound(true);
     }
-    void playTune(tune.number, () =>
-      setPlaying((now) => (now === key ? null : now)),
-    );
+    started.current = key;
+    void playTune(key, () => {
+      if (started.current === key) {
+        started.current = null;
+      }
+      playThroughSilent(false);
+      setPlaying((now) => (now === key ? null : now));
+    });
+    // Only now, as playTune first stops any other tune, whose end sets it back.
+    playThroughSilent(true);
   };
-  return { playing, toggle, stop: stopTune };
+  return { playing, toggle };
 }
 
 // Tunes, as a list, each its own item, all on the one player.
 export function TuneList({
   tunes,
-  playing,
-  toggle,
-  play,
-  stop,
+  player,
+  words,
 }: {
   tunes: PlayedWork[];
-  playing: string | null;
-  toggle: (tune: PlayedWork) => void;
-  play: string;
-  stop: string;
+  player: Player;
+  words: TuneWords;
 }) {
   return (
     <ul>
       {tunes.map((tune) => (
-        <TuneItem
-          key={tune.at.datetime}
-          tune={tune}
-          playing={playing}
-          toggle={toggle}
-          play={play}
-          stop={stop}
-        />
+        <TuneItem key={tune.number} tune={tune} player={player} words={words} />
       ))}
     </ul>
   );
@@ -63,18 +75,14 @@ export function TuneList({
 // earlier versions folded under it.
 export function TuneItem({
   tune,
-  playing,
-  toggle,
-  play,
-  stop,
+  player,
+  words,
 }: {
   tune: PlayedWork;
-  playing: string | null;
-  toggle: (tune: PlayedWork) => void;
-  play: string;
-  stop: string;
+  player: Player;
+  words: TuneWords;
 }) {
-  const pressed = playing === tune.at.datetime;
+  const pressed = player.playing === tune.number;
   return (
     <li>
       <SaidText said={tune.title} />{" "}
@@ -82,9 +90,9 @@ export function TuneItem({
         type="button"
         className="play"
         aria-pressed={pressed}
-        onClick={() => toggle(tune)}
+        onClick={() => player.toggle(tune)}
       >
-        {pressed ? stop : play}
+        {pressed ? words.stop : words.play}
       </button>
       <Status>
         <Sentence parts={tune.status} />
@@ -92,13 +100,7 @@ export function TuneItem({
       {tune.earlierLabel !== null && (
         <details className="earlier">
           <summary>{tune.earlierLabel}</summary>
-          <TuneList
-            tunes={tune.earlier}
-            playing={playing}
-            toggle={toggle}
-            play={play}
-            stop={stop}
-          />
+          <TuneList tunes={tune.earlier} player={player} words={words} />
         </details>
       )}
     </li>

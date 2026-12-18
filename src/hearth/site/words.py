@@ -1,19 +1,6 @@
-"""The pages' own wording, in each language they come in (see language).
-
-The wording lives in web/words/, one TOML file per language (en.toml, ja.toml), by
-key: tables group it by where it shows, so "panels.right_now" is `right_now` in the
-[panels] table. Each entry is plain text, which the pages escape, with named places
-for what goes in ("{name}'s days"; a time or a link goes into a sentence the same
-way, see Words.parts); a whole sentence is one entry, so each language
-puts its words in its own order. Wording that changes with a number is a table of
-its plural forms, as many as the language has: English two ("one" and "other"),
-Japanese one ("other"), which may then be a plain entry.
-
-The files are checked when hearth starts, as the map is: English is the one the
-others follow, and each other language has every entry English has and nothing
-more, each with the same named places; a named place is a plain name ("{name}",
-never "{name.x}", "{0}" or "{count:>3}"); and each language has the plural forms it
-needs.
+"""The pages' own wording in each language, from web/words/<code>.toml, by dotted key.
+English is the one the others follow: each other language has the same entries with
+the same named places, checked when hearth starts.
 """
 
 import string
@@ -52,9 +39,8 @@ class Words:
     entries: Mapping[str, Entry]
 
     def say(self, key: str, /, count: int | None = None, **values: object) -> str:
-        """The wording at `key`, its named places filled from `values`; for
-        wording that changes with a number, the form for `count`, which also fills
-        {count}. Plain text: the page escapes it."""
+        """The wording at `key`, filled in from `values`; `count` also fills {count} and
+        picks the plural form."""
         if count is not None:
             values["count"] = count
         return self._text(key, count).format_map(values)
@@ -62,11 +48,8 @@ class Words:
     def parts(
         self, key: str, /, count: int | None = None, **parts: object
     ) -> list[object]:
-        """The wording at `key` in parts, for a sentence with something in it that
-        is not text, such as a time the app shows with its tooltip: its own text,
-        with what `parts` gives for each named place put in it as it is. Text, or a
-        number, given for a place joins the text around it, so the parts are text
-        and the rest by turns. `count` is as for say."""
+        """The wording at `key` as parts, for a sentence holding more than text (a time
+        with its tooltip): its text and `parts` by turns, text joined as join_parts."""
         if count is not None:
             parts["count"] = count
         pieces: list[object] = []
@@ -75,8 +58,7 @@ class Words:
         return join_parts(pieces)
 
     def _text(self, key: str, count: int | None) -> str:
-        """The wording at `key`, in its form for `count` if it changes with a
-        number."""
+        """The wording at `key`, in its plural form for `count` if it has them."""
         entry = self.entries[key]
         if isinstance(entry, str):
             return entry
@@ -87,9 +69,7 @@ class Words:
 
 
 def join_parts(pieces: Iterable[object]) -> list[object]:
-    """A sentence's parts with each run of text in them joined into one, a number
-    counting as text, and empty text left out: text and the rest by turns (see
-    Words.parts)."""
+    """Runs of text in `pieces` joined (numbers as text) and empty text dropped."""
     joined: list[object] = []
     for piece in pieces:
         if isinstance(piece, int):
@@ -102,7 +82,7 @@ def join_parts(pieces: Iterable[object]) -> list[object]:
 
 
 def load_words(directory: Path = WORDS_DIR) -> dict[str, Words]:
-    """The pages' wording in every language, by its code, checked (see above)."""
+    """The pages' wording in every language, by code, checked against English."""
     english = _entries(_read(directory, ENGLISH), ENGLISH)
     wording = {ENGLISH: Words(ENGLISH, english)}
     for code in LANGUAGES:
@@ -114,8 +94,7 @@ def load_words(directory: Path = WORDS_DIR) -> dict[str, Words]:
 
 
 def wording_files(directory: Path = WORDS_DIR) -> list[bytes]:
-    """The wording files as they are, in the languages' order: part of what an open
-    Town page holds on to (see page_version)."""
+    """The wording files as they are, in the languages' order, for page_version."""
     return [(directory / f"{code}.toml").read_bytes() for code in LANGUAGES]
 
 
@@ -126,8 +105,7 @@ def _read(directory: Path, code: str) -> dict[str, object]:
 def _entries(
     data: Mapping[str, object], code: str, prefix: str = ""
 ) -> dict[str, Entry]:
-    """Every entry in a language's file, by its dotted key, each checked on its own:
-    plain text with plain named places, or the plural forms the language needs."""
+    """A language's entries by dotted key, each checked on its own."""
     entries: dict[str, Entry] = {}
     for name, value in data.items():
         key = f"{prefix}{name}"
@@ -181,9 +159,8 @@ def _all_places(entry: Entry, key: str, code: str) -> frozenset[str]:
 def _check_against(
     english: Mapping[str, Entry], entries: Mapping[str, Entry], code: str
 ) -> None:
-    """A language has what English has, and nothing more: the same entries, each
-    with the same named places, and its own plural forms wherever English's
-    wording changes with a number."""
+    """A language has English's entries and nothing more, with the same named places,
+    and its plural forms wherever English's wording has them."""
     same_keys(
         entries,
         english,

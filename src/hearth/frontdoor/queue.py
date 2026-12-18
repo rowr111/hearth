@@ -1,14 +1,7 @@
-"""Doing what came in at the front door's queue (see sending): each item as the
-asker's page does it, with the same checks, in their language.
-
-Every item is checked first: an id as the door makes them; one of the app's actions
-(APP_ACTIONS), the door's own (DOOR_ACTIONS) or OWNERS_DATA (the owner's alone); a
-language the pages have; no more fields than a form sends. A friend may only leave a
-note or a gift (FRIEND_ACTIONS), as themselves; someone the door does not name
-(SOMEONE), only a gift a friend left anonymously (ANONYMOUS_ACTIONS); the owner's
-forms only if a device of theirs signed them (PAIR pairs one). Anything else is
-refused. Each item is done once, its writes and answer together, so one given again
-is answered as before; an answer is sent until the door has it, then kept a day.
+"""Doing what came in at the front door's queue, as the asker's page would and with
+its checks: a friend may only leave a note or a gift, as themselves; the owner's
+forms only if a paired device signed them; anything else is refused. Each item is
+done once, so one given again gets the same answer.
 """
 
 import json
@@ -38,17 +31,16 @@ from hearth.site.routes import (
 from hearth.site.web import MAX_BODY_BYTES, is_form
 from hearth.site.words import Words
 from hearth.storage import db_time
+from hearth.toml_files import is_one_of
 
 # What an item's id looks like, as the front door makes them; and how long an
 # answer the front door has is remembered.
 ITEM_ID = re.compile(r"[0-9a-f]{32}")
 DELIVERED_KEPT_FOR = timedelta(days=1)
-# The most an answer may take as JSON, in bytes: half what the front door takes
-# (its MOST_ANSWER_BYTES), as it measures an answer by its own JSON, which can be
-# longer than hearth's (it writes "/" as "\/"). One longer goes as a refusal.
+# The most an answer may be as JSON, in bytes: half the front door's MOST_ANSWER_BYTES,
+# as its JSON can be longer (it writes "/" as "\/"). One longer goes as a refusal.
 MOST_ANSWER_BYTES = 256 * 1024
-# What the owner is told when a form of theirs is not taken from their device, by
-# why (see devices): the status, and the wording at "errors.<key>".
+# The status and wording ("errors.<key>") for an owner's form not taken, by why.
 NOT_TAKEN: Mapping[Unsigned, tuple[HTTPStatus, str]] = {
     "unpaired": (HTTPStatus.FORBIDDEN, "device.unpaired"),
     "code": (HTTPStatus.FORBIDDEN, "device.code"),
@@ -63,8 +55,7 @@ type Answer = dict[str, object]
 
 
 class Answers:
-    """hearth's answers to what came in at the front door, each by the front door's
-    id for the item (the front_door_answers table)."""
+    """hearth's answers to front door items, by the item's id (front_door_answers)."""
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
@@ -85,8 +76,7 @@ class Answers:
             )
 
     def to_send(self) -> dict[str, Answer]:
-        """Every answer the front door does not have yet, by its item's id, oldest
-        first."""
+        """Every answer the front door does not have yet, by item id, oldest first."""
         rows = self.conn.execute(
             "SELECT id, answer FROM front_door_answers WHERE delivered_at IS NULL "
             "ORDER BY done_at, id"
@@ -108,8 +98,7 @@ class Answers:
             )
 
     def send_again(self, item_id: str) -> None:
-        """Send the answer to the item `item_id` again: the front door gave the item
-        again, so it does not have it."""
+        """Send `item_id`'s answer again, as the front door gave the item again."""
         with storage.transaction(self.conn):
             self.conn.execute(
                 "UPDATE front_door_answers SET delivered_at = NULL WHERE id = ?",
@@ -119,9 +108,8 @@ class Answers:
 
 @dataclass(frozen=True, slots=True)
 class Ask:
-    """What an item hearth can do asks: `kind`, one of the app's actions, the front
-    door's own or PAIR, or for the owner one of OWNERS_DATA (`reads`, a GET); by
-    `person`, KEEPER, SOMEONE or a friend's id; with a form's `fields`."""
+    """What an item asks: an action, PAIR, or a read of OWNERS_DATA (`reads`, a GET);
+    `person` is KEEPER, SOMEONE or a friend's id."""
 
     kind: str
     person: str
@@ -130,7 +118,7 @@ class Ask:
 
     @classmethod
     def read(cls, given: Mapping[str, object]) -> Self | None:
-        """What `given` asks, or None if hearth cannot do it (see the module)."""
+        """What `given` asks, or None if hearth cannot do it."""
         kind, person = given.get("kind"), given.get("person")
         fields, language = given.get("fields"), given.get("language")
         method = given.get("method", "POST")
@@ -150,8 +138,7 @@ class Ask:
 
     @property
     def action(self) -> tuple[Action, str] | None:
-        """What doing it is, one of the app's actions or the front door's own, with
-        what it is, for the log; None for a read or a pairing."""
+        """The action and what it is, for the log; None for a read or a pairing."""
         if self.reads:
             return None
         return APP_ACTIONS.get(self.kind) or DOOR_ACTIONS.get(self.kind)
@@ -175,9 +162,8 @@ class Ask:
 
 @dataclass(frozen=True, slots=True)
 class Item:
-    """An item from the front door's queue, read once: its `id`, the `language` to
-    answer in (ENGLISH if unknown), and what it `asks`, or None if hearth cannot do
-    it and refuses it; `kind` and `person` are as given, if text, for the log."""
+    """An item from the front door's queue; `asks` is None if hearth refuses it, and
+    `kind` and `person` are as given, for the log."""
 
     id: str
     language: str
@@ -187,14 +173,13 @@ class Item:
 
     @classmethod
     def read(cls, given: object) -> Self | None:
-        """`given`, as the front door gave it; None if it has no id to answer it
-        by."""
+        """The item `given`; None if it has no id to answer it by."""
         if not isinstance(given, dict):
             return None
         item_id, language = given.get("id"), given.get("language")
         if not (isinstance(item_id, str) and ITEM_ID.fullmatch(item_id)):
             return None
-        if not (isinstance(language, str) and language in LANGUAGES):
+        if not is_one_of(language, LANGUAGES):
             language = ENGLISH
         kind, person = given.get("kind"), given.get("person")
         return cls(
@@ -207,9 +192,8 @@ class Item:
 
 
 def do_item(context: PageContext, conn: sqlite3.Connection, item: Item) -> None:
-    """Do `item` as its asker's page would and keep its answer to send, in one
-    transaction, or send the answer again if it was done before. Raises
-    sqlite3.Error, having done nothing, if the database cannot be written just now."""
+    """Do `item` and keep its answer, in one transaction, or send the answer again if it
+    was done before. Raises sqlite3.Error, having done nothing, if it cannot write."""
     # As the asker's own page at the front door: what a friend's says is said to
     # them, and someone's is the public view's.
     asks = item.asks
@@ -240,8 +224,7 @@ def do_item(context: PageContext, conn: sqlite3.Connection, item: Item) -> None:
 def _answer_to(
     context: PageContext, conn: sqlite3.Connection, asks: Ask | None
 ) -> Answer:
-    """The answer to what an item `asks`, done or made as the page would; or
-    refused, and not done, if hearth cannot do it."""
+    """The answer to `asks`, as the page would give it; refused if hearth cannot."""
     if asks is None:
         return _refused(refusal(context.words, HTTPStatus.BAD_REQUEST, "status.400"))
     person, fields = asks.person, asks.fields
@@ -263,9 +246,7 @@ def _answer_to(
         # someone as no one named.
         fields = {**fields, "from": person}
     elif "from" in fields:
-        # And so does the owner at the front door: writing as a friend is for
-        # trying friends' notes on this machine, and a note in a friend's name from
-        # the door would not be theirs.
+        # And the owner: writing as a friend is only for trying notes on this machine.
         fields = {**fields, "from": KEEPER}
     act, what = asks.action or (None, "make the page's data")
     try:
@@ -289,14 +270,12 @@ def _answer_to(
 
 
 def _refused(refused: Refused) -> Answer:
-    """The answer saying why an item was refused, with its status, as the page would
-    have answered."""
+    """The answer for a refusal, as the page would have given it."""
     return {"status": int(refused.status), "body": refused.body()}
 
 
 def _paired(words: Words, device: Device) -> Data:
-    """What hearth says to the form that paired `device`: so, and its id, which the
-    app keeps with its key."""
+    """The answer to a pairing: that it is paired, and the device id the app keeps."""
     return {
         "said": words.say("friends.device_paired", name=device.name),
         "device": str(device.id),
@@ -304,6 +283,5 @@ def _paired(words: Words, device: Device) -> Data:
 
 
 def _friends_actions(person: str) -> frozenset[str]:
-    """What `person`, not the owner, may ask: a friend, FRIEND_ACTIONS; someone the
-    front door does not name, ANONYMOUS_ACTIONS."""
+    """What a friend (FRIEND_ACTIONS) or someone unnamed (ANONYMOUS_ACTIONS) may ask."""
     return ANONYMOUS_ACTIONS if person == SOMEONE else FRIEND_ACTIONS

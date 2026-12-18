@@ -62,9 +62,7 @@ def status_words(words: Words, status: int) -> str:
 
 @dataclass(frozen=True)
 class Page:
-    """What a page is made from: the request's context, the database read-only,
-    what was written in the page's language, and the town's now; and what more
-    than one part of a page looks up, looked up once."""
+    """What a page is made from, and what more than one part of it looks up, once."""
 
     context: PageContext
     conn: sqlite3.Connection
@@ -144,8 +142,7 @@ def listed(heading: str, items: list[object], nothing: str) -> Data:
 
 
 def written(said: Translated, source: str) -> dict[str, str]:
-    """What the resident or the owner wrote, as far as it is translated: marked
-    English while it shows as written."""
+    """What was written, translated if it is, else marked English."""
     shown = {"text": said.text(source)}
     if said.as_written(source):
         shown["lang"] = ENGLISH
@@ -155,8 +152,7 @@ def written(said: Translated, source: str) -> dict[str, str]:
 def town_moment(
     words: Words, moment: datetime, clock: Clock, time_only: bool = False
 ) -> dict[str, str]:
-    """A town moment in full, or its time of day alone, with the real moment it
-    was, for machines and the reader's tooltip."""
+    """A town moment, with the real moment it was for machines and the tooltip."""
     real = clock.real_of(moment)
     return {
         "shown": town_clock(words, moment) if time_only else town_when(words, moment),

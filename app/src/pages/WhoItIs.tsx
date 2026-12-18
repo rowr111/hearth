@@ -9,7 +9,7 @@ import type { Noted } from "../data/shared";
 import type { Craft, Interest, WhoItIs as WhoItIsData } from "../data/whoItIs";
 import {
   AskedPage,
-  Items,
+  List,
   ListedSection,
   SaidText,
   Sentence,
@@ -73,34 +73,30 @@ function WhoItIsCards({ shown }: { shown: WhoItIsData }) {
           <div className="columns">
             <div>
               <h3>{sheet.written.heading}</h3>
-              <ul>
-                <Items
-                  items={sheet.written.items}
-                  nothing={sheet.written.nothing}
-                  show={(line) => (
-                    <>
-                      <SaidText said={line.said} />
-                      <Status>{line.locked}</Status>
-                      {line.first && <p className="evidence">{line.first}</p>}
-                    </>
-                  )}
-                />
-              </ul>
+              <List
+                items={sheet.written.items}
+                nothing={sheet.written.nothing}
+                show={(line) => (
+                  <>
+                    <SaidText said={line.said} />
+                    <Status>{line.locked}</Status>
+                    {line.first && <p className="evidence">{line.first}</p>}
+                  </>
+                )}
+              />
             </div>
             <div className="own">
               <h3>{sheet.own.heading}</h3>
-              <ul>
-                <Items
-                  items={sheet.own.items}
-                  nothing={sheet.own.nothing}
-                  show={(line) => (
-                    <>
-                      <SaidText said={line.said} />
-                      <p className="evidence">{line.evidence}</p>
-                    </>
-                  )}
-                />
-              </ul>
+              <List
+                items={sheet.own.items}
+                nothing={sheet.own.nothing}
+                show={(line) => (
+                  <>
+                    <SaidText said={line.said} />
+                    <p className="evidence">{line.evidence}</p>
+                  </>
+                )}
+              />
             </div>
           </div>
         </section>
@@ -136,12 +132,10 @@ function WhoItIsCards({ shown }: { shown: WhoItIsData }) {
           {thinks.usedTo && (
             <>
               <h3>{thinks.usedTo.heading}</h3>
-              <ul>
-                <Items
-                  items={thinks.usedTo.items}
-                  show={(view) => <NotedItem noted={view} />}
-                />
-              </ul>
+              <List
+                items={thinks.usedTo.items}
+                show={(view) => <NotedItem noted={view} />}
+              />
             </>
           )}
         </ListedSection>
@@ -200,19 +194,16 @@ function CraftItem({ craft }: { craft: Craft }) {
           <SaidText said={craft.note} />
         </p>
       )}
-      {craft.tips.length > 0 && (
-        <ul className="tips">
-          <Items
-            items={craft.tips}
-            show={(tip) => (
-              <>
-                <SaidText said={tip.said} />
-                <Status>{tip.hazy}</Status>
-              </>
-            )}
-          />
-        </ul>
-      )}
+      <List
+        items={craft.tips}
+        className="tips"
+        show={(tip) => (
+          <>
+            <SaidText said={tip.said} />
+            <Status>{tip.hazy}</Status>
+          </>
+        )}
+      />
     </>
   );
 }

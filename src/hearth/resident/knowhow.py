@@ -1,7 +1,5 @@
-"""Know-how: what the resident has worked out about doing each of its crafts well.
-
-Each night reflection may add, reword or drop a tip for a craft it practiced, with
-evidence from the day; coming back rusty (see practice) makes a few tips hazy.
+"""Know-how: tips the resident has worked out about doing its crafts well, revised in
+nightly reflection with evidence; coming back rusty makes a few hazy.
 """
 
 import sqlite3
@@ -38,8 +36,7 @@ class Tip:
 
 @dataclass(frozen=True, slots=True)
 class ProposedTip:
-    """A tip reflection gives: new when `tip_id` is None, otherwise a rewording of
-    that tip, or, with `drop`, letting it go."""
+    """A tip from reflection: new without a `tip_id`, else a rewording or a `drop`."""
 
     craft: str
     text: str
@@ -57,8 +54,7 @@ class TipChanges:
 
 class KnowHow:
     def __init__(self, conn: sqlite3.Connection, names: Collection[str] = ()) -> None:
-        """`names` (the resident's own, the owner's) never count toward the ceiling
-        on one idea."""
+        """`names` (its own, the owner's) never count toward the fixation ceiling."""
         self.conn = conn
         self.names = names
 
@@ -80,9 +76,8 @@ class KnowHow:
     def revise(
         self, proposed: Sequence[ProposedTip], day_texts: Sequence[str], at: datetime
     ) -> TipChanges:
-        """Take in a night's tips: new ones while there is room, rewordings and drops.
-        A new or reworded tip needs a sensible length, evidence from `day_texts`, and
-        no idea already filling the craft's list. All at once, or none of them."""
+        """Take in a night's tips, all or none; new and reworded ones need evidence from
+        `day_texts` and must stay under the fixation ceiling."""
         added: list[Tip] = []
         reworded: list[Tip] = []
         dropped: list[Tip] = []
@@ -121,8 +116,7 @@ class KnowHow:
         )
 
     def go_hazy(self, craft: str, count: int = HAZY_ON_RETURN) -> list[Tip]:
-        """After a rusty return, make up to `count` clear tips hazy, the earliest
-        learned first. Returns them."""
+        """After a rusty return, make up to `count` clear tips hazy, earliest first."""
         clear = [tip for tip in self.tips(craft) if not tip.hazy][:count]
         with transaction(self.conn):
             self.conn.executemany(

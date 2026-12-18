@@ -9,6 +9,7 @@ from hearth.toml_files import (
     entries,
     is_fraction,
     is_number,
+    is_one_of,
     is_whole,
     load_toml,
     read_toml,
@@ -27,7 +28,7 @@ def test_a_content_file_is_read_and_a_broken_one_refused(tmp_path):
     assert load_toml(good, ContentError) == {"places": {"home": {"name": "home"}}}
     broken = tmp_path / "broken.toml"
     broken.write_text("[places\n", encoding="utf-8")
-    with pytest.raises(ContentError, match="broken.toml is not valid TOML"):
+    with pytest.raises(ContentError, match=r"broken.toml is not valid TOML"):
         load_toml(broken, ContentError)
 
 
@@ -126,7 +127,7 @@ def test_entries_are_tables_named_by_their_number():
     assert list(entries({}, "finds", ContentError, "find")) == []
     with pytest.raises(ContentError, match=r"^'finds' must be a list of \[\[finds\]\]"):
         list(entries({"finds": "pebble"}, "finds", ContentError, "find"))
-    with pytest.raises(ContentError, match="^In find 2: .* must be a table"):
+    with pytest.raises(ContentError, match=r"^In find 2: .* must be a table"):
         list(entries({"finds": [{}, "pebble"]}, "finds", ContentError, "find"))
 
 
@@ -183,3 +184,12 @@ def test_a_fraction_is_a_number_from_0_to_1(value, fraction):
 )
 def test_a_whole_number_is_never_true_or_false(value, whole):
     assert is_whole(value) is whole
+
+
+@pytest.mark.parametrize(
+    ("value", "among"),
+    [("en", True), ("de", False), (["en"], False), ({"en": 1}, False), (1, False)],
+)
+@pytest.mark.parametrize("choices", [("en", "ja"), {"en", "ja"}, {"en": 1, "ja": 2}])
+def test_one_of_the_choices_is_a_text_among_them(value, among, choices):
+    assert is_one_of(value, choices) is among

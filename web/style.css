@@ -25,34 +25,33 @@
   box-sizing: border-box;
 }
 
+/* A word or link too long for its line breaks where it must, inside its card. */
 body {
   margin: 0;
   padding: 0.75rem 1.5rem 1.5rem;
   background: var(--paper);
   color: var(--ink);
   font: 16px/1.5 system-ui, sans-serif;
+  overflow-wrap: break-word;
 }
 
-/* hearth's own page, its error page, keeps to a comfortable width in the middle of
-   the window, as does a page of the app's with a single card (see the end); the
-   app's other pages span it. The header spans the window on every page, so it
-   stays put going from page to page. */
+/* hearth's error page, and an app page with one card (see the end), keep to a
+   comfortable width in the middle; the app's other pages and every header span
+   the window. */
 main,
 footer {
   max-width: 60rem;
   margin-inline: auto;
 }
 
-/* The app's pages sit in its root element: laid out as if they were straight in the
-   body, as hearth's error page is, so the same rules hold for both. */
+/* The app's root element lays out its pages as if they were straight in the body,
+   as the error page's are. */
 #root {
   display: contents;
 }
 
-/* A page in Japanese: fonts that have Japanese, as the reader's system has them,
-   and lines broken between phrases rather than inside words, where the browser
-   can. Anything on it still in English (see Translated) is marked so, and keeps
-   the usual font. */
+/* A page in Japanese: fonts with Japanese, and lines broken between phrases where
+   the browser can. English still on it (see Translated) keeps the usual font. */
 :root:lang(ja) body {
   font-family:
     "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic",
@@ -96,9 +95,11 @@ header h1 {
   font-size: 0.9em;
 }
 
+/* The cards in as many columns as fit, each at least 22rem wide, or the page's
+   width on a narrower screen, so a phone's page never scrolls sideways. */
 main {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
   gap: 1rem;
 }
 

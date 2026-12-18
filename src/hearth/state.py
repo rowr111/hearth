@@ -37,15 +37,13 @@ class Saved[T]:
         return None if data is None else self.from_json(data)
 
     def save(self, conn: sqlite3.Connection, value: T | None, at: datetime) -> None:
-        """Save `value`, or clear the piece with None, in a transaction of its own
-        (wrap related ones in another)."""
+        """Save `value` (None clears it) in its own transaction, or the caller's."""
         save_state(conn, self.name, None if value is None else self.to_json(value), at)
 
 
 @dataclass(frozen=True, slots=True)
 class OnTheBench:
-    """The work, by its number, it chose from the gallery's bench, and when it sat
-    down, as the activity under way began, which tells it from an earlier choice."""
+    """The work it chose at the gallery's bench, `at` the start of its sitting."""
 
     work: int
     at: datetime
@@ -60,8 +58,7 @@ class OnTheBench:
 
 @dataclass(frozen=True, slots=True)
 class Happenings:
-    """When the next happening comes, and the recent ones, each with when it
-    happened, so none repeats soon."""
+    """When the next happening comes, and the recent ones, so none repeats soon."""
 
     next_at: datetime
     recent: tuple[tuple[datetime, str], ...]
@@ -98,8 +95,7 @@ class TownTime:
 
 @dataclass(frozen=True, slots=True)
 class Spending:
-    """What a day's model calls cost, in US dollars, and how many there were; what
-    translating the pages cost is part of `usd`."""
+    """A day's model calls and their cost in US dollars, translating included."""
 
     day: date
     usd: float = 0.0
@@ -126,9 +122,8 @@ class Spending:
 
 @dataclass(frozen=True, slots=True)
 class Told:
-    """What the resident is told: what it observes and how it feels. `at` is when,
-    for what it was told at its latest turn, which a page in another language shows
-    translated; None for what it is told now."""
+    """What the resident is told; `at` is its latest turn's, kept to translate, or None
+    for what it is told now."""
 
     observation: str
     feelings: str

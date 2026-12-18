@@ -71,8 +71,9 @@ function GiftChoices({ form }: { form: GiftForm }) {
     await act(LEAVE_GIFT, fields);
   }
 
-  // Once hearth says the gift was left, that takes the form's place.
-  const left = outcome !== null && "said" in outcome;
+  // Once the gift is left, or waiting for hearth, what was said takes the form's
+  // place.
+  const left = outcome !== null && !("refused" in outcome);
   // Each of the day's gifts may be left once: once all are, none can be chosen.
   const anyToLeave = form.kinds.some((kind) => kind.gifts.some((g) => !g.left));
   return (

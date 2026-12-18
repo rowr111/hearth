@@ -14,6 +14,7 @@ import {
 } from "react-router";
 import { FRAME_DATA, ME_DATA } from "../asking/api";
 import { useAsked } from "../asking/asking";
+import { useDismiss } from "../browser/dismiss";
 import { loadPage, reloadPage } from "../browser/reload";
 import type { Frame as FrameData, MenuLink } from "../data/frame";
 import { HOW_LOGGING_IN_WORKS, LOG_OUT, type Me } from "../data/me";
@@ -25,9 +26,7 @@ import { tunePlaying } from "../sound/tunes";
 // version.
 export const FRAME_EVERY_MS = 30_000;
 
-// What the frame shares with its pages: a way to show the speaker, who is logged
-// in, the frame itself, once it has come (for the page shown if one fails), and a
-// way for a page to say it has drawn what hearth said.
+// What the frame shares with its pages through the router's outlet context.
 export type FrameSlots = {
   showSpeaker: (shown: boolean) => void;
   me: Me | undefined;
@@ -50,9 +49,17 @@ export function useMe(): Me | undefined {
   return useOutletContext<FrameSlots>().me;
 }
 
-// A page left open across a change to what hearth serves loads itself again, not
-// under the visitor: after a new `version`, at the next change of page, or once the
-// tab is hidden with nothing typed and no tune playing.
+// The version the front door names in its page's <meta name="hearth-version">, so a
+// new version that came before the first frame counts as new too; null at home.
+function pageVersion(): string | null {
+  return (
+    document.querySelector<HTMLMetaElement>('meta[name="hearth-version"]')
+      ?.content ?? null
+  );
+}
+
+// After a new `version` of hearth, the page loads again at the next change of page,
+// or once the tab is hidden with nothing typed and no tune playing.
 export function useReloadWhenChanged(
   version: string | undefined,
   pathname: string,
@@ -63,9 +70,8 @@ export function useReloadWhenChanged(
     if (version === undefined) {
       return;
     }
-    if (first.current === null) {
-      first.current = version;
-    } else if (version !== first.current) {
+    first.current ??= pageVersion() ?? version;
+    if (version !== first.current) {
       waiting.current = true;
     }
   }, [version]);
@@ -89,10 +95,9 @@ export function useReloadWhenChanged(
   }, []);
 }
 
-// A visitor logged out elsewhere (in another tab, or by a new link that logs out
-// their devices) is followed once the frame hears it: the page loads again, or the
-// Town page in place of one of the owner's own, which the front door would answer
-// "not found". A failed ask keeps the last answer, so it cannot set this off.
+// A logout elsewhere (another tab, or a new link), once the frame hears it, loads
+// the page again, or the Town page in place of an owner's page, which the front
+// door would answer "not found".
 export function useLeaveWhenLoggedOut(
   name: string | null | undefined,
   pathname: string,
@@ -120,8 +125,7 @@ function typed(): boolean {
 
 export function Frame() {
   const frame = useAsked<FrameData>(FRAME_DATA, FRAME_EVERY_MS);
-  // Who is logged in seldom changes but by logging in or out, which loads again
-  // only the tab it was done in; asked again as the frame is, the others follow.
+  // Asked again with the frame, so other tabs follow a login or logout.
   const me = useAsked<Me>(ME_DATA, FRAME_EVERY_MS);
   const [speaker, showSpeaker] = useState(false);
   const [pageThere, setPageThere] = useState(false);
@@ -130,8 +134,7 @@ export function Frame() {
   useReloadWhenChanged(frame?.version, pathname);
   useLeaveWhenLoggedOut(me?.name, pathname);
 
-  // The page says which language it is in, as hearth's error page does: the
-  // stylesheet picks fonts for Japanese by it. Its title is the frame's.
+  // The page's language, which the stylesheet picks Japanese fonts by, and title.
   useEffect(() => {
     if (frame) {
       document.documentElement.lang = frame.lang;
@@ -139,11 +142,8 @@ export function Frame() {
     }
   }, [frame]);
 
-  // ScrollRestoration comes once the first page has drawn what hearth said, as it
-  // puts the reader back where they were on a load (a reload, or back from one of
-  // hearth's own pages) only as it comes, and an empty page has nowhere to scroll.
-  // From then on, going to another of the app's pages starts it at the top (or at
-  // its #place), and going back returns to where the reader was.
+  // ScrollRestoration comes once the first page has drawn, as it restores the
+  // scroll on a load only as it mounts, and an empty page has nowhere to scroll.
   return (
     <>
       {frame ? <Header frame={frame} speaker={speaker} me={me} /> : <Loading />}
@@ -187,27 +187,7 @@ function Header({
   }, [pathname]);
 
   // A click anywhere but the menu and its button, or Escape, closes it.
-  useEffect(() => {
-    if (!menuOpen) {
-      return;
-    }
-    function away(event: MouseEvent) {
-      if (!menuRef.current?.contains(event.target as Node)) {
-        setMenuOpen(false);
-      }
-    }
-    function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setMenuOpen(false);
-      }
-    }
-    document.addEventListener("click", away);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("click", away);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [menuOpen]);
+  useDismiss(menuOpen, [menuRef], () => setMenuOpen(false));
 
   return (
     <header className={me?.name ? "with-me" : undefined}>
@@ -294,13 +274,23 @@ function MenuItem({
 }
 
 // The language picker: a small dropdown showing the page's language, opening to a
-// link for each; hearth keeps the choice and sends the browser back.
+// link for each; hearth keeps the choice and sends the browser back to the page,
+// with what its address has open. A click elsewhere or Escape closes it.
 function Languages({ frame }: { frame: FrameData }) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const back = pathname + search;
+  const [open, setOpen] = useState(false);
+  const pickerRef = useRef<HTMLDetailsElement>(null);
+  useDismiss(open, [pickerRef], () => setOpen(false));
   const { label, choices } = frame.languages;
   const current = choices.find((choice) => choice.code === frame.lang);
   return (
-    <details className="languages">
+    <details
+      className="languages"
+      ref={pickerRef}
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
       <summary title={label} aria-label={`${label}: ${current?.name ?? ""}`}>
         {current?.label}
       </summary>
@@ -308,7 +298,7 @@ function Languages({ frame }: { frame: FrameData }) {
         {choices.map((choice) => (
           <li key={choice.code}>
             <a
-              href={`/language?${new URLSearchParams({ to: choice.code, back: pathname })}`}
+              href={`/language?${new URLSearchParams({ to: choice.code, back })}`}
               hrefLang={choice.code}
               title={choice.name}
               aria-current={choice.code === frame.lang ? "true" : undefined}

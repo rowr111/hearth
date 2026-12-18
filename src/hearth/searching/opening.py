@@ -1,25 +1,9 @@
-"""Opening one page on the web, with care, for the old terminal.
-
-A page is the web's, so nothing about it is trusted, nor is the address it came
-from, whether a search came up with it or a note gave it:
-
-- only http and https, with no name and password in the address, and only GET,
-  sending nothing but the request itself: no cookies, no form;
-- every address its host's name stands for must be a public one: not this machine,
-  nor the home network (10.x, 172.16-31.x, 192.168.x), nor link-local, nor any other
-  kept for special uses, in IPv4 or IPv6 (an IPv4 address carried inside an IPv6
-  one counts as that IPv4 address), checked after the name is looked up; and the
-  connection goes to the very address checked, so the name cannot be pointed
-  somewhere else in between. So neither a page nor a model can reach the router
-  or any other machine at home;
-- at most MAX_REDIRECTS redirects, each address checked as the first was;
-- TIMEOUT_SECONDS for connecting and for each read, and all of it within
-  DEADLINE_SECONDS; at most MAX_BYTES of the page are kept;
-- only HTML or plain text, and only as it is (a compressed page is not unpacked).
-
-Anything else, or anything going wrong on the way, raises OpenError. A host whose
-name could not be looked up, or that could not be connected to, is asked once more a
-moment later (see outbound), within the same DEADLINE_SECONDS.
+"""Opening one page on the web for the old terminal, trusting nothing about it or its
+address: only http and https, only GET, with no cookies or form. Every address its
+host's name stands for must be public (an IPv4 address inside IPv6 counts as that
+IPv4 address), and the connection goes to the very address checked, so neither a page
+nor a model can reach this machine or the home network. Redirects are checked the
+same way; time, size and kind (HTML or plain text, uncompressed) are limited.
 """
 
 import http.client
@@ -60,9 +44,7 @@ class OpenError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Fetched:
-    """A page as it came: where it was in the end (after any redirects), what kind
-    it is ("text/html"), the character set it says it is in, if it says, and what
-    it held, at most MAX_BYTES of it."""
+    """A page as it came; `url` is where it ended up, after any redirects."""
 
     url: str
     kind: str
@@ -86,9 +68,8 @@ def resolve(host: str, port: int) -> list[str]:
 
 
 def is_public(address: str) -> bool:
-    """Whether an address is one out on the internet, not this machine's, the home
-    network's, link-local or kept for any other special use; an IPv4 address
-    carried inside an IPv6 one (mapped, 6to4 or Teredo) must be public too."""
+    """Whether an address is public, not this machine's, the home network's or another
+    special use; an IPv4 address inside IPv6 (mapped, 6to4 or Teredo) must be too."""
     try:
         ip = ipaddress.ip_address(address.split("%", 1)[0])
     except ValueError:
@@ -117,8 +98,7 @@ class _PinnedHTTP(http.client.HTTPConnection):
 
 
 class _PinnedHTTPS(http.client.HTTPSConnection):
-    """An https connection to the address checked, its certificate checked for
-    `host` as usual."""
+    """An https connection to the address checked, certificate checked for `host`."""
 
     def __init__(
         self,
@@ -147,9 +127,7 @@ def connect(
 
 
 class PageOpener:
-    """Opens pages as the module says, looking names up with `resolve` and
-    connecting with `connect` (both stand-ins in tests, which never reach the
-    network)."""
+    """Opens pages as the module says; tests stand in for `resolve` and `connect`."""
 
     def __init__(
         self,
@@ -230,8 +208,7 @@ class PageOpener:
 
 
 def _parts(url: str) -> tuple[str, str, int, str]:
-    """An address's scheme, host, port and what to ask that host for. Raises
-    OpenError for one that may not be opened."""
+    """An address's scheme, host, port and target; OpenError if it may not be opened."""
     try:
         parts = urllib.parse.urlsplit(url)
         port = parts.port
@@ -255,9 +232,8 @@ def _empty(url: str) -> Fetched:
 
 
 def unreached(error: Exception) -> bool:
-    """Whether a page could not be opened only because its host's name could not be
-    looked up or its host could not be connected to, which may pass by itself; not
-    a wait that ran out, a bad certificate or anything the page itself said."""
+    """Whether the page failed only as its host could not be looked up or connected to,
+    which may pass by itself; not a timeout, a bad certificate or the page's answer."""
     return isinstance(error, OpenError) and isinstance(
         error.__cause__, (socket.gaierror, ConnectionError)
     )

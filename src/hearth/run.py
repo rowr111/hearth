@@ -47,9 +47,8 @@ class StartError(HearthError):
 
 
 def run(config: Config, *, mind: str, port: int, public_port: int) -> None:
-    """Run hearth as `config` says until Ctrl+C, thinking with `mind` ("scripted" or
-    "model"), its pages on `port` and what visitors see on `public_port`. Whatever
-    it opened is closed however it stops."""
+    """Run hearth until Ctrl+C, thinking with `mind` ("scripted" or "model"), its pages
+    on `port` and the public view on `public_port`."""
     models = load_models()
     # The provider and its key are checked before anything starts.
     chosen = _provider(config, models) if mind == "model" else None
@@ -199,8 +198,7 @@ def _start_out(
     identity_folder: Path,
     clock: Clock,
 ) -> None:
-    """The owner's lines, read into a new database, and the interests the identity
-    starts it out with."""
+    """Seed a new database with the owner's lines and the identity's interests."""
     if not character.seeded():
         lines = load_lines(identity_folder)
         character.seed(lines, clock.now())
@@ -219,8 +217,7 @@ def _thinkers(
     records: Records,
     real: Clock,
 ) -> Thinkers:
-    """Simple rules without a `chosen` provider; with one, its models, within the
-    daily allowance."""
+    """Simple rules with no `chosen` provider, else its models within the allowance."""
     if chosen is None:
         return Thinkers.scripted(content)
     budget = Budget(conn, real, config.daily_allowance_usd, models.prices(chosen))
@@ -286,8 +283,7 @@ def _built_app() -> BuiltApp | None:
 def _sender(
     config: Config, context: PageContext, app: BuiltApp | None
 ) -> Sender | None:
-    """What sends the front door what visitors see, if one is set and the app is
-    built to send."""
+    """The front door's sender, if a front door is set and the app is built."""
     if config.front_door is None:
         return None
     if app is None:
@@ -307,8 +303,7 @@ def _page_server(
     app: BuiltApp | None,
     called: str,
 ) -> PageServer:
-    """The pages served on `port`, stopped and closed as the run ends; `called` is
-    what the error says could not open."""
+    """The pages served on `port` until the run ends; `called` names it in an error."""
     try:
         server = stack.enter_context(start_page_server(context, port, app))
     except OSError as error:

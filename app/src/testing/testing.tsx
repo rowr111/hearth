@@ -136,10 +136,34 @@ export function earlierLetters(
 // hearth's answer to a form: its status and body.
 export type Posted = { status: number; body: unknown };
 
+// What the front door says while hearth has not answered a form it queued.
+export const WAITING = "Sent. It will go through in a little while.";
+
+// The front door's answer to a form it queued as "a1", not yet answered.
+export const STILL_QUEUED: Posted = {
+  status: 202,
+  body: { queued: "a1", waiting: WAITING },
+};
+
+// A fetch answer, as the app reads one: `status`, `body` as JSON, and `headers`.
+export function answer(
+  status: number,
+  body: unknown,
+  headers: HeadersInit = {},
+): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers(headers),
+    json: async () => body,
+  } as Response;
+}
+
 // fetch, stubbed as hearth: `answers` gives what it says at each path (undefined for
 // no answer), now or later, `posted` its answer to every form, or to each by its
 // path and fields (throwing, as when hearth cannot be reached, or later, as at the
-// front door); each request is recorded.
+// front door), and `later` the front door's answer to one it queued, if it has one
+// yet (still queued until then); each request is recorded.
 export function fakeHearth(
   answers: (path: string) => unknown,
   posted:
@@ -148,21 +172,22 @@ export function fakeHearth(
     status: 200,
     body: { said: "Done." },
   },
+  later?: () => Posted | undefined,
 ) {
   const asked = vi.fn(async (path: string, init?: RequestInit) => {
+    if (later !== undefined && path.startsWith("/api/answer?")) {
+      const { status, body } = later() ?? STILL_QUEUED;
+      return answer(status, body);
+    }
     if (init?.method === "POST") {
-      const answer =
+      const { status, body } =
         typeof posted === "function"
           ? await posted(path, JSON.parse(String(init.body)))
           : posted;
-      return {
-        ok: answer.status < 300,
-        status: answer.status,
-        json: async () => answer.body,
-      };
+      return answer(status, body);
     }
     const said = await answers(path);
-    return { ok: said !== undefined, json: async () => said ?? {} };
+    return answer(said === undefined ? 404 : 200, said ?? {});
   });
   vi.stubGlobal("fetch", asked);
   return asked;
@@ -175,18 +200,19 @@ export function sent(asked: ReturnType<typeof fakeHearth>) {
     .map(([path, init]) => [path, JSON.parse(String(init?.body))]);
 }
 
-// fetch stubbed as the front door: what it queued for hearth (202, with its id) is
-// answered as hearth answered (`status`, `body`) once asked for `times`.
+// fetch stubbed as the front door: what it queued for hearth (202, with its id and
+// what to say meanwhile) is answered as hearth answered (`status`, `body`) once
+// asked for `times`.
 export function queuedAtTheDoor(times: number, status: number, body: unknown) {
   let asked = 0;
   const fetching = vi.fn(async (path: string) => {
     if (path.startsWith("/api/answer?")) {
       asked += 1;
       if (asked >= times) {
-        return { ok: status < 300, status, json: async () => body };
+        return answer(status, body);
       }
     }
-    return { ok: true, status: 202, json: async () => ({ queued: "a1" }) };
+    return answer(STILL_QUEUED.status, STILL_QUEUED.body);
   });
   vi.stubGlobal("fetch", fetching);
   return fetching;

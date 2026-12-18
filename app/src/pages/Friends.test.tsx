@@ -5,15 +5,19 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { ANSWER_WAIT_MS, LATER_EVERY_MS } from "../asking/fetching";
 import {
   canSign,
   codeKey,
   deviceKeys,
+  forgetWaiting,
   keepPairing,
+  keepWaiting,
   keptPairing,
   signature,
   signedFields,
+  waitingPairing,
 } from "../asking/signing";
 import type { FriendsPage } from "../data/friends";
 import {
@@ -22,7 +26,10 @@ import {
   fakeHearth,
   inApp,
   type Posted,
+  STILL_QUEUED,
   sent,
+  WAITING,
+  wait,
 } from "../testing/testing";
 import { Friends } from "./Friends";
 
@@ -33,6 +40,9 @@ vi.mock("../asking/signing", async (importOriginal) => ({
   canSign: vi.fn(() => true),
   keptPairing: vi.fn(async () => null),
   keepPairing: vi.fn(async () => {}),
+  waitingPairing: vi.fn(async () => null),
+  keepWaiting: vi.fn(async () => {}),
+  forgetWaiting: vi.fn(async () => {}),
   signedFields: vi.fn(
     async (_: string, fields: Record<string, string>) => fields,
   ),
@@ -523,10 +533,14 @@ it("at the front door, pairs the device the owner is on with a code typed in", a
     ),
   ).toBeTruthy();
   expect(columns()).toEqual([["invite", "device"], "friends"]);
-  // Not sent empty, which no key can be made from.
+  // Not sent empty, which no key can be made from, nor as spaces and hyphens.
   expect((screen.getByLabelText("Code") as HTMLInputElement).required).toBe(
     true,
   );
+  fireEvent.change(screen.getByLabelText("Code"), {
+    target: { value: " - - " },
+  });
+  fireEvent.click(screen.getByText("Pair this device"));
   fireEvent.change(screen.getByLabelText("Code"), {
     target: { value: "mzxw6-ytboi-2dmnb-vgq3t-qojqg" },
   });
@@ -580,6 +594,79 @@ it("at the front door, says why a code did not pair the device, and keeps nothin
   expect(
     await screen.findByText("That is not a code hearth is waiting for."),
   ).toBeTruthy();
+  expect(vi.mocked(keepPairing)).not.toHaveBeenCalled();
+  expect(vi.mocked(forgetWaiting)).toHaveBeenCalled();
+  expect(screen.getByLabelText("Code")).toBeTruthy();
+});
+
+it("at the front door, keeps a pairing hearth has not answered in time waiting, and finishes it once it does", async () => {
+  vi.mocked(keptPairing).mockResolvedValue(null);
+  let answer: Posted | undefined;
+  const asked = fakeHearth(
+    () => SIGNING,
+    STILL_QUEUED,
+    () => answer,
+  );
+  showAt("/friends");
+  fireEvent.change(await screen.findByLabelText("Code"), {
+    target: { value: "ABCDE" },
+  });
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  fireEvent.click(screen.getByText("Pair this device"));
+  // The key made and the form signed in real time.
+  await vi.waitFor(() => expect(sent(asked)).toHaveLength(1));
+  await wait(ANSWER_WAIT_MS + 1000);
+  expect(screen.getByText(WAITING)).toBeTruthy();
+  expect(screen.queryByLabelText("Code")).toBeNull();
+  // Its key kept before it was sent, and with its id once queued.
+  const key = expect.objectContaining({ type: "private" });
+  expect(vi.mocked(keepWaiting).mock.calls).toEqual([
+    [{ key }],
+    [{ key, asked: STILL_QUEUED.body }],
+  ]);
+  expect(vi.mocked(keepPairing)).not.toHaveBeenCalled();
+  answer = {
+    status: 200,
+    body: { said: "This device is paired as tablet.", device: "8" },
+  };
+  await wait(LATER_EVERY_MS);
+  expect(screen.getByText("This device is paired as tablet.")).toBeTruthy();
+  expect(vi.mocked(keepPairing)).toHaveBeenCalledWith({ device: "8", key });
+  expect(vi.mocked(forgetWaiting)).toHaveBeenCalled();
+});
+
+it("at the front door, asks after a pairing left waiting on a visit before, forgotten once refused", async () => {
+  vi.mocked(keptPairing).mockResolvedValue(null);
+  const key = (await deviceKeys()).privateKey;
+  vi.mocked(waitingPairing).mockResolvedValue({
+    key,
+    asked: { queued: "a1", waiting: WAITING },
+  });
+  let answer: Posted | undefined;
+  fakeHearth(
+    () => SIGNING,
+    STILL_QUEUED,
+    () => answer,
+  );
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  showAt("/friends");
+  await vi.waitFor(() => screen.getByText(WAITING));
+  expect(screen.queryByLabelText("Code")).toBeNull();
+  answer = {
+    status: 403,
+    body: { refused: ["That is not a code hearth is waiting for."] },
+  };
+  await wait(LATER_EVERY_MS);
+  expect(
+    screen.getByText("That is not a code hearth is waiting for."),
+  ).toBeTruthy();
+  expect(vi.mocked(forgetWaiting)).toHaveBeenCalled();
   expect(vi.mocked(keepPairing)).not.toHaveBeenCalled();
   expect(screen.getByLabelText("Code")).toBeTruthy();
 });

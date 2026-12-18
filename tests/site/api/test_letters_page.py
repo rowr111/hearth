@@ -1,10 +1,5 @@
-"""The Letters page's data, for anyone watching (see api.letters): every
-conversation between the resident and someone, latest first, each of the letters
-everyone may see, with who wrote each, when, in real time, and what it began by
-answering on the noticeboard. And for a friend at the front door: their own
-conversations first, with their own notes not yet shown to everyone and the form to
-write back, then everyone else's; the form to write, and when they can write
-again."""
+"""The Letters page's data (see api.letters): every conversation everyone may see,
+and for a friend at the front door their own first, with the forms to write."""
 
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -21,8 +16,7 @@ from hearth.site.context import Viewer
 
 
 def written_by(listed):
-    """Each conversation's letters, latest conversation first, as each letter's
-    text and who is said to have written it, oldest first."""
+    """The letters of each conversation, latest first, as (text, who wrote it)."""
     return [
         [(item["said"]["text"], item["who"]) for item in conversation["items"]]
         for conversation in listed["items"]

@@ -11,7 +11,7 @@ from loop_town import (
 
 from hearth.making.cabinet import MOST_TOP_FOLDERS, Cabinet
 from hearth.making.works import Occasion, Works
-from hearth.thinking.tidying import Filing, Renaming, Tidy
+from hearth.thinking.crafts.tidying import Filing, Renaming, Tidy
 from hearth.town.clock import ManualClock
 
 # --- Looking over its work at the gallery -----------------------------------------

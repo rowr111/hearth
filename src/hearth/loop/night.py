@@ -1,6 +1,5 @@
 """The night's look back: once a day, on falling asleep or by 4 am, the resident looks
-back on its day, which changes what it believes, keeps and lets fade, its lines,
-threads, interests and crafts, what it has settled, and views."""
+back on its day and changes what it believes, keeps and lets fade."""
 
 import logging
 from collections.abc import Sequence
@@ -32,14 +31,14 @@ from hearth.resident.views import (
 )
 from hearth.state import REFLECTION
 from hearth.storage import transaction
-from hearth.thinking.reflection import (
+from hearth.thinking.night.reflection import (
     ReflectionContext,
     ReflectionUnavailable,
     Reflector,
     Written,
     memorable,
 )
-from hearth.thinking.reflection_answer import OnMind, Reflection
+from hearth.thinking.night.reflection_answer import OnMind, Reflection
 from hearth.town.clock import day_of, reflection_day, reflection_span, to_local
 
 # How strong the memory of coming to a new belief starts.
@@ -99,9 +98,7 @@ class Reflecting:
         views: Views | None = None,
         works: Works | None = None,
     ) -> None:
-        """`reflector` looks back on the day, with the life's `growth`; `beliefs`,
-        `character`, `settled` and `views` keep what it changes; the diary, `letters`,
-        `board` and `crafting` hold its words; `works` masters its hobbies."""
+        """Without `reflector` and the life's `growth` there is no look back."""
         self.life = life
         self.crafting = crafting
         self.reflector = reflector
@@ -149,8 +146,7 @@ class Reflecting:
         return self._reflect(due, now)
 
     def _reflect(self, day: date, at: datetime) -> bool:
-        """Look back on `day`, as the module docstring says; False if it could not be
-        done just now."""
+        """Look back on `day`; False if it could not be done just now."""
         reflector, growth = self.reflector, self.life.growth
         if reflector is None or growth is None:
             return False
@@ -240,8 +236,7 @@ class Reflecting:
         ]
 
     def _keep_memories(self, reflection: Reflection | None, at: datetime) -> int:
-        """Keep the memories recalled well enough, and those the night's reflection
-        chose; how many it kept."""
+        """Keep the memories recalled well enough or chosen tonight: how many."""
         memory = self.life.memory
         kept = memory.keep_well_recalled(at)
         if reflection is not None:
@@ -252,8 +247,7 @@ class Reflecting:
     def _take_in(
         self, reflection: Reflection, context: ReflectionContext, at: datetime
     ) -> list[Belief]:
-        """Take in everything a night's reflection said, each part of the resident its
-        share; returns the beliefs it came to."""
+        """Take in all a night's reflection said: the beliefs it came to."""
         new = self._revise_beliefs(reflection, at)
         self._revise_character(reflection, context, at)
         self._revise_threads(reflection, context, at)
@@ -306,8 +300,7 @@ class Reflecting:
         )
 
     def _revise_beliefs(self, reflection: Reflection, at: datetime) -> list[Belief]:
-        """Take in the beliefs a night's reflection held, unless it left them as they
-        were; the new ones, each remembered."""
+        """Take in the night's changed beliefs: the new ones, each remembered."""
         if self.beliefs is None or reflection.beliefs is None:
             return []
         new = self.beliefs.replace(reflection.beliefs, at)

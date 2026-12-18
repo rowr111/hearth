@@ -8,14 +8,22 @@ import { playTune, tunePlaying } from "./tunes";
 // How loud the door is at most (from 0 to 1, before the volume).
 const VOLUME = 0.3;
 
-// The speaker pressed: the sound on or off. Turned on, the door plays once; turned
-// off, a tune playing plays on unheard.
+// The speaker pressed. On, the sound goes off, a tune playing going on unheard.
+// Off, or on but waiting, it is turned on and woken, the door playing once; or off
+// again where the browser will not make it.
 export function toggleSound() {
-  const turned = soundNow() === "off";
-  setSound(turned);
-  if (turned) {
-    void wakeEar().then(door);
+  if (soundNow() === "on") {
+    setSound(false);
+    return;
   }
+  setSound(true);
+  void wakeEar().then((ear) => {
+    if (ear === null) {
+      setSound(false);
+    } else {
+      door();
+    }
+  });
 }
 
 // A creak: a rough tone sliding down and wavering, like old wood.

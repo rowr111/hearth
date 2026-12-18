@@ -1,7 +1,5 @@
-"""The Friends page's data, the owner's alone (see api.friends): everyone with an
-invite, with a search by name, the question whether to revoke an invite, and the
-friends whose invites are revoked, but never a friend's note before it has passed
-its check; and what its forms do."""
+"""The Friends page's data, the owner's alone (see api.friends), and what its forms
+do; it never shows a friend's note before it has passed its check."""
 
 import sqlite3
 from dataclasses import replace

@@ -1,6 +1,5 @@
-"""What the resident makes, kept as works: writing from the den's desk, paintings from
-the workshop's easel and tunes from its keyboard; a piece may be part of a serial. One
-counts toward mastering its interest once it has gone out into the world.
+"""Its works: writing, serials, paintings and tunes. A work counts toward mastering its
+interest once it has gone out into the world.
 """
 
 import random
@@ -62,9 +61,8 @@ class WorkError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Work:
-    """Something the resident made, in town time. `slot` is its frame or jukebox
-    place, left to right (None, put away); `before` the tune version it reworks, and
-    `reworked` how many times; `folder` and `archived` place writing in the cabinet."""
+    """Something the resident made, in town time. `slot` is its frame or jukebox place,
+    left to right, None when put away; `before` is the tune version it reworks."""
 
     id: int
     kind: WorkKind
@@ -124,8 +122,7 @@ class Works:
     def painting(
         self, form: str, title: str, subject: str, text: str, occasion: Occasion
     ) -> Work:
-        """Keep a painting, its text checked already, its long fields cut to fit;
-        raises WorkError for an empty field or a title used lately."""
+        """Keep a painting whose text is checked; raises WorkError if it cannot be."""
         form = fitted(form, MOST_FORM_CHARS, "A form")
         title = fitted(title, MOST_TITLE_CHARS, "A title")
         subject = fitted(subject, MOST_SUBJECT_CHARS, "A subject")
@@ -213,9 +210,8 @@ class Works:
         occasion: Occasion,
         before: Work | None = None,
     ) -> Work:
-        """Keep a tune, its text checked already, its long fields cut to fit; with
-        `before` as that tune's new version, which may keep its title and place.
-        Raises WorkError if it cannot be kept."""
+        """Keep a tune whose text is checked, as `before`'s new version if given (in its
+        place); raises WorkError if it cannot be."""
         form = fitted(form, MOST_FORM_CHARS, "A form")
         title = fitted(title, MOST_TITLE_CHARS, "A title")
         but = before.id if before is not None else None
@@ -341,9 +337,8 @@ class Works:
         occasion: Occasion,
         finished: bool = False,
     ) -> Work:
-        """Write an open serial's next part, ending it if `finished` or at
-        MOST_PARTS. It joins the others' folder, and brings an archived serial
-        back. Raises WorkError if it cannot be written."""
+        """Write an open serial's next part in its folder, bringing it back if archived;
+        ends it if `finished` or at MOST_PARTS. Raises WorkError if it cannot."""
         summary = _within(summary, MOST_SUMMARY_CHARS, "A serial's summary")
         with storage.transaction(self.conn):
             serial = self.serial(serial_id)

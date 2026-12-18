@@ -1,13 +1,6 @@
-"""The local pages, served only to this machine, and what their forms do.
-
-Every page is the app's, served with its build's files, its data, a painting's
-picture or a tune's notes by number. Only fixed paths are served; no file is opened
-from a name in a request. A second server serves the public view, without the
-owner's pages, their data or any form.
-
-Any website open here could send the forms requests, so each carries a secret
-token, must come from this page's own address and name this machine as its Host,
-and is sent as JSON, which no other site can send here.
+"""The local pages, served only to this machine, from fixed paths alone; the public
+view has no owner's pages or forms. Forms need the secret token, this page's Origin
+and Host, and JSON, so no other website open here can send them.
 """
 
 import hmac
@@ -18,13 +11,13 @@ import re
 import sqlite3
 import threading
 from collections.abc import Callable, Mapping
-from contextlib import closing
+from contextlib import closing, suppress
 from dataclasses import dataclass, replace
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TypeIs
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, parse_qsl, quote, urlencode, urlsplit
 
 from hearth import storage
 from hearth.config import HOST, PROJECT_ROOT
@@ -53,9 +46,8 @@ STOP_CHECK_SECONDS = 0.05
 # What a form can fail with for now: the database locked, or not opening.
 DATABASE_ERRORS = (sqlite3.Error, storage.StorageError)
 
-# What hearth makes itself loads nothing but the stylesheet. "same-origin", not
-# "no-referrer": under that a browser sends the Origin as "null", which the origin
-# check refuses.
+# hearth's own pages load only the stylesheet. Referrer-Policy is same-origin, as
+# no-referrer makes browsers send Origin "null", which the origin check refuses.
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'"
@@ -137,6 +129,20 @@ def esc(text: str) -> str:
     return html.escape(text, quote=True)
 
 
+def going_back(back: str) -> str:
+    """Where the picker sends the browser back to: `back`'s page, if it is one of
+    hearth's own, with its query made again from its parts, as send_header would
+    write a line break as it is; or else Town."""
+    try:
+        parts = urlsplit(back)
+    except ValueError:
+        return TOWN
+    if parts.scheme or parts.netloc or parts.path not in APP_PAGES:
+        return TOWN
+    again = urlencode(parse_qsl(parts.query), safe="", quote_via=quote)
+    return parts.path + (f"?{again}" if again else "")
+
+
 def error_page(words: Words, code: int, message: str) -> str:
     """The error page in `words` for an error numbered `code`, saying `message`."""
     return ERROR_PAGE.format(
@@ -154,8 +160,7 @@ def error_page(words: Words, code: int, message: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class BuiltApp:
-    """The app as built: its page, its files by path with their types, and a
-    fingerprint that changes only with a build."""
+    """The app as built: its page, and its files by path with their types."""
 
     page: bytes
     files: Mapping[str, tuple[bytes, str]]
@@ -316,10 +321,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._refuse(HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
             return None
         fields: object = None
-        try:
+        with suppress(ValueError):
             fields = json.loads(raw.decode("utf-8", errors="replace"))
-        except ValueError:
-            pass
         if not is_form(fields):
             self._refuse(HTTPStatus.BAD_REQUEST)
             return None
@@ -330,8 +333,7 @@ class _Handler(BaseHTTPRequestHandler):
         return replace(self.server.context, language=self._language())
 
     def _language(self) -> str:
-        """The picker's language, or else the browser's; English if the headers
-        could not be read."""
+        """The request's language; English if its headers could not be read."""
         headers = getattr(self, "headers", None)
         if headers is None:
             return ENGLISH
@@ -370,15 +372,13 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def _choose_language(self, query: dict[str, list[str]]) -> None:
-        """Keep the picker's choice, and send the browser back to hearth's page it
-        was on, or else the Town page."""
+        """Keep the picker's choice; back to the page it was on, or else to Town."""
         choice = query.get("to", [""])[0]
         if choice not in LANGUAGES:
             self._refuse(HTTPStatus.BAD_REQUEST, "no_language")
             return
-        back = query.get("back", [""])[0]
         self._see_other(
-            back if back in APP_PAGES else TOWN,
+            going_back(query.get("back", [""])[0]),
             language_cookie(choice, self.headers.get("Accept-Language")),
         )
 
@@ -390,8 +390,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _send_fresh(
         self, make: Callable[[], str], content_type: str, what: str
     ) -> None:
-        """Send what `make` makes, or say to try again if the database cannot be
-        read; `what` names it for the log."""
+        """Send what `make` makes, or ask to try again if the database is unreadable."""
         try:
             body = make()
         except sqlite3.Error:

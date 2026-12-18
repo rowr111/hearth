@@ -1,7 +1,6 @@
-"""Things to find in the town: an object is held until kept or put back, a sight only
-noticed. Exploring may come across one, at most MAX_FINDS_PER_DAY a day, made up by
-the model (see thinking.finder) or listed in content/finds.toml. A gift waits in the
-willow's hollow until taken out, then is held as any find.
+"""Things to find in the town, made up or listed in content/finds.toml: an object is
+held until kept or put back, a sight only noticed. A gift is held as any find once
+taken out of the willow's hollow.
 """
 
 import random
@@ -67,9 +66,8 @@ class FindsError(HearthError):
 
 @dataclass(frozen=True, slots=True)
 class Find:
-    """Something in the list, or made up: how it is listed (`name`, "a rusty key"),
-    how coming across it reads (`text`), and where (`place`, an internal key).
-    `wrong` says what is wrong with a broken object; nothing listed is broken."""
+    """Something listed or made up: `name` as listed ("a rusty key"), `text` as coming
+    across it reads, `place` an internal key, `wrong` what is wrong if broken."""
 
     name: str
     place: str
@@ -84,9 +82,8 @@ class Find:
 
 @dataclass(frozen=True, slots=True)
 class Found:
-    """Something the resident came across. `made_up` says whether the model made it
-    up, else it is listed; a gift says its kind (`gift`) and who gave it
-    (`given_by`, None when anonymous). `id` is internal and never shown."""
+    """Something the resident came across; for a gift, `gift` is its kind and `given_by`
+    who gave it (None when anonymous). `id` is internal and never shown."""
 
     id: int
     name: str
@@ -112,8 +109,7 @@ def kind_to_find(holding: bool, rng: random.Random) -> FindKind:
 
 
 def broken_to_find(kind: FindKind, rng: random.Random) -> bool:
-    """Whether the thing to come across is broken: only an object, about
-    BROKEN_SHARE of the time."""
+    """Whether to find it broken: only an object, about BROKEN_SHARE of the time."""
     return kind == "object" and rng.random() < BROKEN_SHARE
 
 
@@ -164,9 +160,8 @@ class Finds:
     def pick_listed(
         self, place: str, at: datetime, rng: random.Random, kind: FindKind | None = None
     ) -> Find | None:
-        """Something listed that could be come across in a place now, of `kind`
-        when one can be, else of any kind that can (never an object while one is
-        held); or None if nothing listed is left to find there now."""
+        """Something listed to come across in a place now, of `kind` if it can be; never
+        an object while one is held. None if nothing listed is left there."""
         part = part_of_day(at)
         holding = self.held() is not None
         possible = [
@@ -183,8 +178,7 @@ class Finds:
         return None
 
     def record(self, find: Find, at: datetime, made_up: bool = False) -> Found:
-        """Keep what it came across: an object is then held, broken or not; a
-        sight is only seen."""
+        """Keep what it came across: an object is then held, a sight only seen."""
         return self._add(
             name=find.name,
             place=find.place,
@@ -197,9 +191,8 @@ class Finds:
         )
 
     def leave_gift(self, offering: Offering, by: str | None, at: datetime) -> Found:
-        """Leave one of the day's offerings in the willow's hollow, as a gift from
-        `by` (an internal key, 'keeper' or a person's id), or anonymously (None).
-        It waits there until the resident takes it out."""
+        """Leave an offering in the hollow as a gift from `by` (an internal key), or
+        anonymously (None)."""
         return self._add(
             name=offering.name,
             place=HOLLOW_PLACE,
@@ -214,8 +207,7 @@ class Finds:
         )
 
     def collection_full(self) -> bool:
-        """Whether its collection holds all it can, so keeping more means letting
-        one go."""
+        """Whether its collection is full, so keeping more means letting one go."""
         return self.how_many_kept() >= COLLECTION_SIZE
 
     def let_go(self, found: Found, at: datetime) -> None:
@@ -227,17 +219,15 @@ class Finds:
             )
 
     def least_cared_for(self) -> Found | None:
-        """The kept thing it has paid least mind to lately: the one it kept or last
-        looked over longest ago."""
+        """The kept thing it kept or last looked over longest ago."""
         kept = self.kept()
         if not kept:
             return None
         return min(kept, key=lambda f: f.looked_at or f.decided_at or f.at)
 
     def make_room(self, at: datetime, named: str | None = None) -> Found | None:
-        """If its collection is full, let one thing in it go, to keep another: the
-        one `named`, if it is there, else the one it has paid least mind to. What
-        was let go, if anything."""
+        """With the collection full, let go the one `named`, else the least cared for:
+        what was let go, if anything."""
         if not self.collection_full():
             return None
         chosen = [f for f in self.kept() if f.name == named]
@@ -247,9 +237,8 @@ class Finds:
         return going
 
     def to_avoid(self, at: datetime) -> list[str]:
-        """The names a made-up find must not be like: what is in its collection and
-        on the workshop's shelf of half-mended things, what it came across lately,
-        and the listed finds."""
+        """The names a made-up find must not be like: what it keeps, has on the shelf of
+        half-mended things or came across lately, and the listed finds."""
         lately = [
             f.name
             for f in self._select("at >= ?", (db_time(at - RECENT_WITHIN),))
@@ -282,9 +271,8 @@ class Finds:
         return exists(self.conn, "finds", _GIFTS)
 
     def gift_times(self, by: str | None = None) -> dict[str, list[datetime]]:
-        """When each giver left each gift in the hollow by name, taken out yet or
-        not, oldest first, by internal key (one left anonymously is no one's); only
-        `by`'s, if given (see friendship)."""
+        """When each giver left each gift by name, oldest first, by internal key (one
+        left anonymously is no one's); only `by`'s, if given."""
         rows = self.conn.execute(
             "SELECT given_by AS key, at FROM finds "
             "WHERE gift IS NOT NULL AND given_by IS NOT NULL "
@@ -294,9 +282,8 @@ class Finds:
         return times_by_key(rows)
 
     def take_waiting(self) -> Found | None:
-        """Take the gift that has waited in the hollow longest into its paws: it is
-        then held, as anything it finds is. Returns what it took; None if nothing
-        waits, or it is holding something already."""
+        """Take the gift waiting longest in the hollow into its paws: what it took; None
+        if nothing waits or it holds something already."""
         waiting = self.waiting()
         if not waiting or self.held() is not None:
             return None
@@ -317,8 +304,7 @@ class Finds:
         return self._decide(held, "kept", at)
 
     def eat_held(self, at: datetime) -> Found | None:
-        """Eat what it is holding, if it is food. Returns what it ate, if
-        anything."""
+        """Eat what it holds, if it is food: what it ate, if anything."""
         held = self.held()
         if held is None or held.gift != "food":
             return None
@@ -330,22 +316,18 @@ class Finds:
         return self._decide(held, "left", at) if held is not None else None
 
     def take_held_to_mend(self, at: datetime) -> Found | None:
-        """Take what it is holding to the shelf of half-mended things, if it is
-        broken (see mending). Returns what it took, if anything."""
+        """Take what it holds to the mending shelf, if broken: what it took, if any."""
         held = self.held()
         if held is None or held.wrong is None:
             return None
         return self._decide(held, "mending", at)
 
     def keep_mended(self, found: Found, at: datetime) -> Found:
-        """Keep something it mended, from the shelf of half-mended things, in its
-        collection (making room there is the caller's: see make_room), and return
-        it as kept."""
+        """Keep a mended thing in its collection (the caller makes room): it as kept."""
         return self._from_mending(found, "kept", at)
 
     def store(self, found: Found, at: datetime) -> None:
-        """Put something from the shelf of half-mended things in storage, for
-        good."""
+        """Put something from the mending shelf in storage, for good."""
         self._from_mending(found, "stored", at)
 
     def _from_mending(self, found: Found, status: Status, at: datetime) -> Found:
@@ -415,8 +397,7 @@ class Finds:
         )
 
     def _found_on(self, day: date) -> int:
-        """How many things were come across on one of the town's days (days begin
-        at 4 am), gifts left out."""
+        """How many things were come across on a town day, gifts left out."""
         start, end = reflection_span(day)
         return how_many(
             self.conn,

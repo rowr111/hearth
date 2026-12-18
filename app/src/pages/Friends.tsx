@@ -13,18 +13,29 @@ import {
   PAIR,
   REVOKE_INVITE,
 } from "../asking/api";
-import { type Act, type Outcome, send, useSeveralForms } from "../asking/forms";
+import {
+  type Act,
+  laterAnswer,
+  type Outcome,
+  send,
+  useSeveralForms,
+} from "../asking/forms";
 import {
   canSign,
   codeKey,
   deviceKeys,
+  forgetWaiting,
   KEY,
   keepPairing,
+  keepWaiting,
   keptPairing,
   PAIRING_DEVICE,
   publicKey,
   SIGNED,
   signature,
+  typedCode,
+  type WaitingPairing,
+  waitingPairing,
 } from "../asking/signing";
 import type { FriendsPage } from "../data/friends";
 import type { FormsData } from "../data/shared";
@@ -32,7 +43,7 @@ import { FRIENDS, searchOf, withParam } from "../paths";
 import {
   AskedPage,
   FormOutcome,
-  Items,
+  List,
   ListedSection,
   Question,
   Sentence,
@@ -209,42 +220,38 @@ function Everyone({
           <Sentence parts={friends.showing} keepPlace />
         </p>
       )}
-      <ul>
-        <Items
-          items={friends.items}
-          nothing={friends.nothing}
-          each={(friend) => (
-            <li key={friend.id}>
-              <strong>{friend.name}</strong> <ToPage link={friend.revoke} />
-              {newLink && (
-                <>
-                  {" "}
-                  <button
-                    type="button"
-                    onClick={() => newLink.ask(friend.id, false)}
-                    disabled={newLink.sending}
-                  >
-                    {newLink.label}
-                  </button>{" "}
-                  <button
-                    type="button"
-                    onClick={() => newLink.ask(friend.id, true)}
-                    disabled={newLink.sending}
-                  >
-                    {newLink.labelOut}
-                  </button>
-                </>
-              )}
-              <p className="status">
-                <Sentence parts={friend.about} />
-              </p>
-              {friend.friendship && (
-                <p className="status">{friend.friendship}</p>
-              )}
-            </li>
-          )}
-        />
-      </ul>
+      <List
+        items={friends.items}
+        nothing={friends.nothing}
+        each={(friend) => (
+          <li key={friend.id}>
+            <strong>{friend.name}</strong> <ToPage link={friend.revoke} />
+            {newLink && (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  onClick={() => newLink.ask(friend.id, false)}
+                  disabled={newLink.sending}
+                >
+                  {newLink.label}
+                </button>{" "}
+                <button
+                  type="button"
+                  onClick={() => newLink.ask(friend.id, true)}
+                  disabled={newLink.sending}
+                >
+                  {newLink.labelOut}
+                </button>
+              </>
+            )}
+            <p className="status">
+              <Sentence parts={friend.about} />
+            </p>
+            {friend.friendship && <p className="status">{friend.friendship}</p>}
+          </li>
+        )}
+      />
     </section>
   );
 }
@@ -302,51 +309,15 @@ function ThisDevice({
 }: Pick<FormsData, "token" | "trouble"> & {
   device: NonNullable<FriendsPage["device"]>;
 }) {
-  // This device's id as paired: null if none, undefined until known.
-  const [kept, setKept] = useState<string | null>();
   const [code, setCode] = useState("");
-  const [sending, setSending] = useState(false);
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const { kept, outcome, sending, pair } = usePairing(token, trouble);
   const able = canSign();
 
-  useEffect(() => {
-    let stopped = false;
-    void keptPairing().then((pairing) => {
-      if (!stopped) {
-        setKept(pairing?.device ?? null);
-      }
-    });
-    return () => {
-      stopped = true;
-    };
-  }, []);
-
-  // Pair this device: a key of its own made, its public half sent signed with the
-  // code's key, and its private half kept once hearth has paired it.
-  async function pair(event: FormEvent) {
+  async function paired(event: FormEvent) {
     event.preventDefault();
-    setSending(true);
-    let said: Outcome = { refused: [trouble] };
-    try {
-      const keys = await deviceKeys();
-      const fields = { [KEY]: await publicKey(keys) };
-      const signed = await signature(
-        await codeKey(code),
-        PAIR,
-        PAIRING_DEVICE,
-        fields,
-      );
-      said = await send(PAIR, { token, ...fields, [SIGNED]: signed }, trouble);
-      if ("said" in said && said.device !== undefined) {
-        await keepPairing({ device: said.device, key: keys.privateKey });
-        setKept(said.device);
-        setCode("");
-      }
-    } catch {
-      said = { refused: [trouble] };
+    if (await pair(code)) {
+      setCode("");
     }
-    setOutcome(said);
-    setSending(false);
   }
 
   if (!able) {
@@ -358,10 +329,10 @@ function ThisDevice({
       </section>
     );
   }
-  // Until the page's data has the device just paired, what hearth said to the
-  // pairing.
-  const paired = kept ? device.paired[kept] : undefined;
-  const pairedNow = outcome !== null && "said" in outcome;
+  // What hearth said to a pairing shows for as long as the card does, and the box
+  // goes once one is done or waiting for hearth.
+  const known = kept ? device.paired[kept] : undefined;
+  const open = outcome === null || "refused" in outcome;
   return (
     <section className="device">
       <h2>{device.heading}</h2>
@@ -369,10 +340,10 @@ function ThisDevice({
       {outcome ? (
         <FormOutcome outcome={outcome} />
       ) : (
-        kept !== undefined && <p>{paired ?? device.unpaired}</p>
+        kept !== undefined && <p>{known ?? device.unpaired}</p>
       )}
-      {kept !== undefined && paired === undefined && !pairedNow && (
-        <form className="search" onSubmit={pair}>
+      {kept !== undefined && known === undefined && open && (
+        <form className="search" onSubmit={paired}>
           <input
             value={code}
             maxLength={60}
@@ -390,6 +361,119 @@ function ThisDevice({
       )}
     </section>
   );
+}
+
+// Pairing this device: its id as paired (null if none, undefined until known),
+// what hearth said to the pairing, and `pair`, which pairs it with a code, giving
+// whether it was sent. One still queued at the front door is asked after while the
+// card shows, here or on a later visit, as its key is kept while it waits.
+function usePairing(token: string, trouble: string) {
+  const [kept, setKept] = useState<string | null>();
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [sending, setSending] = useState(false);
+  const [waiting, setWaiting] = useState<Required<WaitingPairing> | null>(null);
+
+  useEffect(() => {
+    let stopped = false;
+    void (async () => {
+      const pairing = await keptPairing();
+      const unanswered = pairing === null ? await waitingPairing() : null;
+      if (stopped) {
+        return;
+      }
+      setKept(pairing?.device ?? null);
+      if (unanswered?.asked !== undefined) {
+        setWaiting({ key: unanswered.key, asked: unanswered.asked });
+        setOutcome(unanswered.asked);
+      }
+    })();
+    return () => {
+      stopped = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (waiting === null) {
+      return;
+    }
+    const stop = new AbortController();
+    laterAnswer(waiting.asked.queued, trouble, stop.signal)
+      .then(async (said) => {
+        const device = await settle(said, waiting.key);
+        if (!stop.signal.aborted) {
+          setKept((before) => device ?? before);
+          setOutcome(said);
+          setWaiting(null);
+        }
+      })
+      .catch(() => {
+        if (!stop.signal.aborted) {
+          setOutcome({ refused: [trouble] });
+        }
+      });
+    return () => stop.abort();
+  }, [waiting, trouble]);
+
+  // A key of the device's own made, its public half sent signed with the code's
+  // key, and its private half kept while it waits and once hearth pairs it.
+  async function pair(code: string): Promise<boolean> {
+    // Spaces and hyphens alone make no key to sign with.
+    if (typedCode(code) === "") {
+      return false;
+    }
+    setSending(true);
+    let said: Outcome = { refused: [trouble] };
+    try {
+      const keys = await deviceKeys();
+      const key = keys.privateKey;
+      const fields = { [KEY]: await publicKey(keys) };
+      const signed = await signature(
+        await codeKey(code),
+        PAIR,
+        PAIRING_DEVICE,
+        fields,
+      );
+      await keepWaiting({ key });
+      said = await send(
+        PAIR,
+        { token, ...fields, [SIGNED]: signed },
+        trouble,
+        (asked) => keepWaiting({ key, asked }),
+      );
+      const device = await settle(said, key);
+      if (device !== null) {
+        setKept(device);
+      }
+      if ("waiting" in said) {
+        setWaiting({ key, asked: said });
+      }
+    } catch {
+      said = { refused: [trouble] };
+    }
+    setOutcome(said);
+    setSending(false);
+    return !("refused" in said);
+  }
+
+  return { kept, outcome, sending, pair };
+}
+
+// The pairing made with `key` settled by what hearth said to it (null: the front
+// door no longer has it): kept once done, and the waiting one forgotten unless it
+// still waits. The id hearth paired the device as, if it did.
+async function settle(
+  said: Outcome | null,
+  key: CryptoKey,
+): Promise<string | null> {
+  if (said !== null && "waiting" in said) {
+    return null;
+  }
+  const device = said !== null && "said" in said ? (said.device ?? null) : null;
+  if (device !== null) {
+    await keepPairing({ device, key });
+  }
+  await forgetWaiting();
+  return device;
 }
 
 // What hearth said to an invite or a new link: why not, or the link, shown only

@@ -1,8 +1,6 @@
-"""Gifts from visitors: food, a trinket or something to mend, left in the hollow of
-the old willow by the stream. Each real day each giver is offered EACH_KIND of each
-kind, made up from the day's ideas or picked from content/gifts.toml, none like what
-they were offered lately. Who left a gift is kept apart from it, so an anonymous one
-says no one; nothing written goes with it.
+"""Gifts from visitors: food, a trinket or something to mend, left in the old willow's
+hollow. Each real day each giver is offered EACH_KIND of each kind. Who left a gift is
+kept apart from it, so an anonymous one says no one; nothing written goes with it.
 """
 
 import json
@@ -45,9 +43,8 @@ ANONYMOUS = "someone who didn't say"
 
 
 def from_whom(given_by: str | None, known: Mapping[str, str]) -> str:
-    """Who left a gift, as the resident knows them, from its internal key and the
-    people it knows (see People.known): "Mossy"; or ANONYMOUS when it was left
-    anonymously, or by someone it no longer knows."""
+    """Who left a gift, as the resident knows them ("Mossy"); ANONYMOUS if left
+    anonymously or by someone it no longer knows."""
     if given_by is None:
         return ANONYMOUS
     return known.get(given_by, ANONYMOUS)
@@ -70,8 +67,7 @@ class Gift:
 
 @dataclass(frozen=True, slots=True)
 class Offering:
-    """A gift offered to `giver` (an internal key, 'keeper' or a person's id) on a
-    real `day`, and whether the model `made_up` it (else it is listed). `id` and
+    """A gift offered to `giver` on a real `day`; `made_up` unless listed. `id` and
     `giver` are internal and never shown."""
 
     id: int
@@ -86,18 +82,16 @@ class Offering:
 
 @dataclass(frozen=True, slots=True)
 class GiftIdeas:
-    """What the big model thought up on a real `day` for the gifts made that day:
-    `examples` of each kind, by name, to show the small model what a kind can be
-    (never to offer), and `themes` for it to lean toward. Never shown."""
+    """What the big model thought up on a real `day`: `examples` of each kind, to show
+    the small model what a kind can be (never offered), and `themes`. Never shown."""
 
     day: date
     examples: Mapping[GiftKind, tuple[str, ...]]
     themes: tuple[str, ...]
 
     def dealt(self, turn: int) -> GiftIdeas:
-        """The ideas the day's set number `turn` (from 0) is shown: EXAMPLES_SHOWN of
-        each kind's examples and THEMES_SHOWN themes, dealt on from where the set
-        before stopped (see _dealt), so the day's first sets share none."""
+        """The ideas set number `turn` (from 0) is shown, dealt on from where the set
+        before stopped, so the day's first sets share none."""
         return GiftIdeas(
             day=self.day,
             examples={
@@ -121,9 +115,8 @@ class GiftIdeas:
 
 
 def _dealt(items: Sequence[str], turn: int, each: int) -> tuple[str, ...]:
-    """The `each` of `items` dealt to set number `turn`, taken in turn from where
-    the set before stopped, round again from the start once they run out; all of
-    them, if there are no more than `each`."""
+    """The `each` of `items` for set number `turn`, on from where the set before
+    stopped and round again; all of them if there are no more than `each`."""
     if len(items) <= each:
         return tuple(items)
     start = turn * each
@@ -173,9 +166,8 @@ def pick_listed(
     rng: random.Random,
     taken: Collection[str] = (),
 ) -> list[Gift]:
-    """`count` listed gifts of `kind`, none like the names to `avoid` when that can
-    be helped, and never one named as one `taken` already (the day's, as no two of
-    a day's gifts share a name); fewer only if fewer of that kind are left."""
+    """`count` listed gifts of `kind`, unlike `avoid` when that can be helped and never
+    named as one `taken` already; fewer only if fewer are left."""
     of_kind = [gift for gift in gifts if gift.kind == kind and gift.name not in taken]
     fresh = [gift for gift in of_kind if not too_close(gift.name, avoid)]
     picked = rng.sample(fresh, min(count, len(fresh)))
@@ -202,9 +194,8 @@ class Offerings:
         offered: Sequence[tuple[Gift, bool]],
         at: datetime,
     ) -> list[Offering]:
-        """Offer `giver` (an internal key) gifts on a real `day`, each with whether
-        it was made up, unless theirs for that day are offered already. Their
-        offerings for the day, either way."""
+        """Offer `giver` gifts on a real `day`, each with whether it was made up, unless
+        theirs are offered already: their offerings for the day, either way."""
         with transaction(self.conn):
             if not self.on(giver, day):
                 self.conn.executemany(
@@ -231,8 +222,7 @@ class Offerings:
         return self.on(giver, day)
 
     def on(self, giver: str, day: date) -> list[Offering]:
-        """The gifts offered to `giver` on a real `day`, in the order they were
-        offered."""
+        """The gifts offered to `giver` on a real `day`, in order."""
         return self._select("giver = ? AND day = ?", (giver, db_day(day)))
 
     def givers_on(self, day: date) -> int:
@@ -255,8 +245,7 @@ class Offerings:
         return chosen[0] if chosen else None
 
     def left_by(self, giver: str) -> frozenset[int]:
-        """The ids of `giver`'s (an internal key) latest day's offerings they have
-        left, named or anonymously."""
+        """The ids of `giver`'s latest day's offerings they have left, named or not."""
         rows = self.conn.execute(
             f"""
             SELECT offering FROM offerings_left

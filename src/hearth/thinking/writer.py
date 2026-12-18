@@ -1,9 +1,6 @@
-"""Writing: the resident's diary entries, letters and own pieces at the desk.
-
-The scripted writer summarizes the day's feed at no cost. The model writer asks the
-big model (past the allowance, the small one, then nothing) to write in the resident's
-own voice from its day, feelings, memories and a few earlier entries, so its voice
-builds on itself; a letter also from those it answers and the conversation so far.
+"""Writing the resident's diary, letters, pins, practice notes and own pieces, shown a
+few earlier entries so its voice builds on itself. The model writer uses the big
+model, then past the allowance the small one; the scripted one sums up the feed.
 """
 
 from collections import Counter
@@ -21,7 +18,7 @@ from hearth.resident.crafts import PracticeNote
 from hearth.resident.identity import Identity
 from hearth.thinking.answers import BOOLEAN, STRING, json_object, object_schema, one_of
 from hearth.thinking.brain import ModelThinker, Question
-from hearth.thinking.pieces import (
+from hearth.thinking.crafts.pieces import (
     PIECE_SCHEMA,
     PieceContext,
     PieceText,
@@ -61,34 +58,30 @@ LETTER_SCHEMA = object_schema({"write_back": BOOLEAN, "text": STRING})
 
 @dataclass(frozen=True, slots=True)
 class DiaryContext:
-    """What the resident has to go on when it sits down to write. `writing` is how
-    writing reads in the feed, so a summary can leave it out; `earlier_nights`, its
-    latest looks back, oldest first; `threads` and `interests`, described;
-    `practice_notes` and `know_how`, from today's crafts; `known`, what it knows that
-    matters most today; `year_ago`, its look back on this day a year ago, if any."""
+    """What the resident has to go on when it sits down to write."""
 
     now: datetime
     today: Sequence[FeedEntry]
     feelings: str
     recollections: Sequence[Recollection]
     earlier_entries: Sequence[Entry]
+    # How writing reads in the feed, so a summary can leave it out.
     writing: str = ""
+    # Its latest looks back, oldest first.
     earlier_nights: Sequence[Night] = ()
     threads: Sequence[str] = ()
     interests: Sequence[str] = ()
+    # From today's crafts.
     practice_notes: Sequence[PracticeNote] = ()
     know_how: Mapping[str, Sequence[str]] = field(default_factory=dict)
+    # What it knows that matters most today.
     known: Sequence[str] = ()
     year_ago: Night | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class PracticeContext:
-    """What the resident has to go on for a note after a go at a craft: the craft, how
-    the go reads, its latest notes and open projects in it; `standing`, in words
-    ("getting the hang of it"); `away_days` since its last go, if enough to go rusty;
-    `know_how`, hazy tips marked; and `made`, what the go made or mended, if anything,
-    so the note can say what it thinks of it."""
+    """What the resident has to go on for a note after a go at a craft."""
 
     now: datetime
     craft: str
@@ -96,39 +89,43 @@ class PracticeContext:
     feelings: str
     earlier_notes: Sequence[PracticeNote] = ()
     projects: Sequence[str] = ()
+    # How it stands at the craft, in words ("getting the hang of it").
     standing: str = ""
+    # Days since its last go, if enough to go rusty.
     away_days: int | None = None
+    # Its tips, the hazy ones marked.
     know_how: Sequence[str] = ()
+    # What the go made or mended, if anything, for the note to judge.
     made: Sequence[str] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class LetterContext:
-    """What the resident has to go on when it writes back to someone: `promises` to
-    them alone, as every conversation is private; `interests`; `known`, what matters
-    most to what they wrote, tied to no one else; `friendship`, how well it knows a
-    friend; the `letters` it answers and the `earlier` ones in the conversation,
-    oldest first; and the `pin` it began with, if it answered one."""
+    """What the resident has to go on when it writes back to someone."""
 
     now: datetime
     sender: str
+    # The letters it answers, oldest first.
     letters: Sequence[Letter]
     recollections: Sequence[Recollection]
     feelings: str
     today: Sequence[FeedEntry]
+    # Promises to them alone, as every conversation is private.
     promises: Sequence[str] = ()
     interests: Sequence[str] = ()
+    # What matters most to what they wrote, tied to no one else.
     known: Sequence[str] = ()
+    # How well it knows them, if a friend.
     friendship: str | None = None
+    # The conversation's earlier letters, oldest first.
     earlier: Sequence[Letter] = ()
+    # The pin it began with, if it answered one.
     pin: Pin | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class PinContext:
-    """What the resident has to go on when it pins something on the noticeboard:
-    `interests`, described, and `known`, what matters most today, tied to no person,
-    since anyone may read the board."""
+    """What it has to go on for a pin; `known` names no one, as anyone may read it."""
 
     now: datetime
     keeper: str
@@ -147,8 +144,7 @@ class PinText:
 
 @dataclass(frozen=True, slots=True)
 class LetterText:
-    """What the resident makes of letters to it: `text`, what it writes back, or
-    None if it lets them rest, as they need no answer."""
+    """What it writes back, or a `text` of None if it lets the letters rest."""
 
     text: str | None
 
@@ -171,8 +167,7 @@ class Writer(Protocol):
         ...
 
     def write_piece(self, context: PieceContext) -> PieceText | None:
-        """Something of its own, written at the desk, or None if nothing gets
-        written."""
+        """A piece of its own from the desk, or None if nothing gets written."""
         ...
 
 
@@ -270,8 +265,7 @@ class ModelWriter(ModelThinker):
         return parse_pin(text) if text is not None else None
 
     def write_practice_note(self, context: PracticeContext) -> str | None:
-        """A sentence or two is plenty for the small model, so these never use the big
-        one."""
+        """The small model alone: a sentence or two is plenty for it."""
         text = self.brain.ask_small_model(
             Question(
                 system=practice_system_prompt(self.identity, self.held_texts),
@@ -301,9 +295,8 @@ class ModelWriter(ModelThinker):
         doing: str = "write",
         schema: Mapping[str, Any] | None = None,
     ) -> str | None:
-        """What it writes, with the big model while the allowance allows it, then
-        the small one, in the shape of `schema` if given; None if nothing gets
-        written. `doing` is what it is for, in the log."""
+        """What it writes, with the big model while allowed, then the small one; None if
+        nothing gets written."""
         model = self.brain.writing_model("write")
         if model is None:
             return None
@@ -516,9 +509,8 @@ def parse_pin(text: str) -> PinText | None:
 
 
 def parse_letter(text: str) -> LetterText | None:
-    """What the resident makes of letters to it, from its answer `text` (as
-    LETTER_SCHEMA asks): what it writes back, or that it lets them rest; or None if
-    it cannot be read, or it writes back nothing."""
+    """Its reply from the answer, or a LetterText of None if it lets the letters rest;
+    None if unreadable or empty."""
     data = json_object(text, "letter")
     if data is None:
         return None
@@ -532,6 +524,5 @@ def parse_letter(text: str) -> LetterText | None:
 
 
 def _in_first_person(feelings: str) -> str:
-    """The feelings sentence, which is written to the resident ("You feel..."), as the
-    resident would put it in its own diary ("I feel...")."""
+    """The feelings sentence in the first person: "You feel..." becomes "I feel..."."""
     return feelings.replace("You feel", "I feel").replace("you are", "I am")

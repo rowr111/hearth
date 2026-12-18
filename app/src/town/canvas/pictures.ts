@@ -32,31 +32,36 @@ export type Pictures = {
   inked?: Record<string, Inked>;
 };
 
+// Each palette character's color as red, green, blue and alpha, worked out once;
+// the shade pixel's is its see-through dark.
+type Colors = Map<string, number[]>;
+
+function colorsOf(palette: Record<string, string>): Colors {
+  const colors: Colors = new Map();
+  for (const [char, color] of Object.entries(palette)) {
+    const channel = (at: number) =>
+      Number.parseInt(color.slice(at, at + 2), 16);
+    colors.set(char, [channel(1), channel(3), channel(5), 255]);
+  }
+  colors.set(SHADE, [...SHADE_COLOR, Math.round(255 * SHADE_ALPHA)]);
+  return colors;
+}
+
 // A grid of palette characters, `width` by `height` pixels, as a small canvas of
-// its pixels; a shade pixel is see-through dark, and "." and anything else not in
-// the palette is left clear.
-export function picture(
+// its pixels; "." and anything else not in `colors` is left clear.
+function picture(
   rows: string[],
-  palette: Record<string, string>,
+  colors: Colors,
   width: number,
   height: number,
 ): Picture {
   const pixels = new ImageData(width, height);
   rows.forEach((row, y) => {
     [...row].forEach((char, x) => {
-      const at = (y * width + x) * 4;
-      if (char === SHADE) {
-        pixels.data.set([...SHADE_COLOR, Math.round(255 * SHADE_ALPHA)], at);
-        return;
+      const color = colors.get(char);
+      if (color) {
+        pixels.data.set(color, (y * width + x) * 4);
       }
-      const color = palette[char];
-      if (color === undefined) {
-        return;
-      }
-      pixels.data[at] = Number.parseInt(color.slice(1, 3), 16);
-      pixels.data[at + 1] = Number.parseInt(color.slice(3, 5), 16);
-      pixels.data[at + 2] = Number.parseInt(color.slice(5, 7), 16);
-      pixels.data[at + 3] = 255;
     });
   });
   const image = document.createElement("canvas");
@@ -68,14 +73,14 @@ export function picture(
 
 function pictures(
   drawn: Record<string, Drawn>,
-  palette: Record<string, string>,
+  colors: Colors,
   size: number,
 ): Record<string, Picture> {
   const made: Record<string, Picture> = {};
   for (const [name, thing] of Object.entries(drawn)) {
     made[name] = picture(
       thing.rows,
-      palette,
+      colors,
       thing.width * size,
       thing.height * size,
     );
@@ -83,15 +88,25 @@ function pictures(
   return made;
 }
 
-// The frames whose names start with `prefix`, in order.
+// The frames named `prefix` and a number ("resident walk 1", ...), in number
+// order.
 export function frames(
   sprites: Record<string, Picture>,
   prefix: string,
 ): Picture[] {
-  return Object.keys(sprites)
-    .filter((name) => name.startsWith(prefix))
-    .sort()
-    .map((name) => sprites[name] as Picture);
+  const numbered: [number, Picture][] = [];
+  for (const [name, frame] of Object.entries(sprites)) {
+    const number = name.slice(prefix.length);
+    if (name.startsWith(prefix) && /^\d+$/.test(number)) {
+      numbered.push([Number(number), frame]);
+    }
+  }
+  return numbered.sort(([a], [b]) => a - b).map(([, frame]) => frame);
+}
+
+// The name of an object's lit picture: its window lit, or the lamp burning.
+export function litName(name: string): string {
+  return `${name} lit`;
 }
 
 // Where each object's lit picture glows: the middle of the pixels where it differs
@@ -99,7 +114,7 @@ export function frames(
 export function litWindows(drawn: Record<string, Drawn>): Record<string, Tile> {
   const found: Record<string, Tile> = {};
   for (const [name, thing] of Object.entries(drawn)) {
-    const lit = drawn[`${name} lit`];
+    const lit = drawn[litName(name)];
     if (!lit) {
       continue;
     }
@@ -158,26 +173,34 @@ export function inkedBoxes(
   return found;
 }
 
+// The pictures made last, with the art they were made from, so the town shown again
+// has them at once (useLoaded keeps the same art and map).
+let lastMade: { art: Art; town: Pictures } | undefined;
+
 // The town's art and map as pictures, ready to draw.
 export function townPictures(art: Art, map: TownMap): Pictures {
+  if (lastMade?.art === art && lastMade.town.map === map) {
+    return lastMade.town;
+  }
   const size = art.tile;
+  const colors = colorsOf(art.palette);
   const tiles: Record<string, Picture> = {};
   for (const [name, rows] of Object.entries(art.tiles)) {
-    tiles[name] = picture(rows, art.palette, size, size);
+    tiles[name] = picture(rows, colors, size, size);
   }
-  const sprites = pictures(art.sprites, art.palette, size);
+  const sprites = pictures(art.sprites, colors, size);
   // Each pose's frames, as "resident <pose> 1", "resident <pose> 2", ...
   const poses: Record<string, Picture[]> = {};
   for (const pose of Object.values(map.poses)) {
     poses[pose] = frames(sprites, `resident ${pose} `);
   }
-  return {
+  const town: Pictures = {
     map,
     size,
     tiles,
-    objects: pictures(art.objects, art.palette, size),
-    idle: frames(sprites, "resident idle"),
-    walk: frames(sprites, "resident walk"),
+    objects: pictures(art.objects, colors, size),
+    idle: frames(sprites, "resident idle "),
+    walk: frames(sprites, "resident walk "),
     poses,
     sleeping: sprites.sleeping,
     thinking: sprites.thinking,
@@ -187,4 +210,6 @@ export function townPictures(art: Art, map: TownMap): Pictures {
     litAt: litWindows(art.objects),
     inked: inkedBoxes(art.objects),
   };
+  lastMade = { art, town };
+  return town;
 }

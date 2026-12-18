@@ -1,7 +1,6 @@
-"""What every page needs (PageContext), who it is made for (Viewer), and what it
-loads at start (PageAssets). The pages read the database read-only (see
-read_only), so watching never affects the resident: showing a memory does not
-count as recalling it.
+"""What every page needs (PageContext), who it is for (Viewer), and what it loads at
+start (PageAssets). Pages read the database read-only, so watching never affects the
+resident: showing a memory does not count as recalling it.
 """
 
 import hashlib
@@ -23,7 +22,7 @@ from hearth.site.art import find_look, load_art
 from hearth.site.townmap import load_map
 from hearth.site.townwords import TownWords, load_town_words, town_wording_files
 from hearth.site.words import Words, load_words, wording_files
-from hearth.situation import Able
+from hearth.situation import ABLE_TO_ALL, Able
 from hearth.town.clock import Clock
 from hearth.town.finds import FINDS_FILE, Find, load_finds
 from hearth.town.world import Town
@@ -33,9 +32,7 @@ WEB_DIR = PROJECT_ROOT / "web"
 
 @dataclass(frozen=True, slots=True)
 class PageAssets:
-    """What the pages load once, at start: the stylesheet, the town's art and map as
-    JSON, the pages', the town's and the books' words in every language, and
-    `version`, a fingerprint of what an open page holds on to (see page_version)."""
+    """What the pages load once, at start; `version` is page_version's fingerprint."""
 
     stylesheet: bytes = b""
     art: bytes = b"{}"
@@ -54,10 +51,8 @@ class PageAssets:
         books: tuple[Book, ...] = (),
         finds: Sequence[Find] | None = None,
     ) -> Self:
-        """The assets for `town` and `resident`, checked as they load; without them,
-        `look` is the one hearth comes with and `finds` the listed ones. Raises
-        IdentityError if the identity names the resident in a language the pages
-        lack."""
+        """The assets, checked as they load; `look` and `finds` default to hearth's own.
+        Raises IdentityError for a name in a language the pages lack."""
         others = sorted(set(LANGUAGES) - {ENGLISH})
         strange = sorted(set(resident.names) - set(others))
         if strange:
@@ -92,17 +87,15 @@ class PageAssets:
 
 @dataclass(frozen=True, slots=True)
 class Viewer:
-    """Who a page is made for: `person`, the owner (KEEPER), a friend logged in at
-    the front door (their id), or None for anyone, who sees the public view; and
-    whether they are at the front door (`door`)."""
+    """Who a page is for: `person` is KEEPER, a friend's id, or None (the public view),
+    and `door` whether at the front door."""
 
     person: str | None = KEEPER
     door: bool = False
 
     @classmethod
     def at_front_door(cls, person: str) -> Self:
-        """The one the front door names `person`: KEEPER, a friend's id, or
-        SOMEONE, anyone it does not name."""
+        """The viewer the front door names `person` (SOMEONE is anyone)."""
         return cls(None if person == SOMEONE else person, door=True)
 
     @property
@@ -117,37 +110,33 @@ class Viewer:
 
 @dataclass(frozen=True, slots=True)
 class PageContext:
-    """Everything the pages need. Each request gets a copy in its `language`; `words`,
-    `town_words` and `names` are those of its language. `token` is what the pages'
-    forms are sent with.
-
-    `viewer` is who it is made for (see Viewer), and `friends` what a friend may
-    leave in a day. `allowance` is the day's spending allowance, if known; `weather`
-    whether the town has real weather, and `weather_places` its place's name by
-    language; `searching` whether the resident can look things up. `books` is the
-    den's bookshelf, in `books_folder`; `paintings_folder` holds the paintings.
-    `able` is what the resident can do now (all of it, without). `reader` is a
-    read-only connection kept open by whoever made this, for the pages to read
-    through."""
+    """Everything the pages need. Each request gets a copy in its `language`, whose
+    `words`, `town_words` and `names` it has."""
 
     database: Path
     town: Town
     resident: Identity
     clock: Clock
     assets: PageAssets = field(default_factory=PageAssets)
+    # What the pages' forms are sent with.
     token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
     diary: Diary | None = None
+    # The den's bookshelf, and the folder its books are in.
     books: tuple[Book, ...] = ()
     books_folder: Path | None = None
     paintings_folder: Path | None = None
+    # The day's spending allowance, if known.
     allowance: float | None = None
-    able: Able | None = None
+    able: Able = ABLE_TO_ALL
     language: str = ENGLISH
     viewer: Viewer = Viewer()
     friends: FriendLimits = field(default_factory=FriendLimits)
+    # Whether the town has real weather, and its place's name, by language.
     weather: bool = False
     weather_places: Mapping[str, str] = field(default_factory=dict)
+    # Whether the resident can look things up.
     searching: bool = False
+    # A read-only connection for the pages, kept open by whoever made this.
     reader: sqlite3.Connection | None = None
 
     @property
@@ -168,8 +157,7 @@ class PageContext:
 
     @property
     def weather_place(self) -> str | None:
-        """What the place the weather is from is called in the page's language, or
-        else in English, if the owner has named it at all."""
+        """The weather's place in the page's language or else English, if named."""
         return self.weather_places.get(self.language) or self.weather_places.get(
             ENGLISH
         )
@@ -185,16 +173,14 @@ def load_page_context(
     books: tuple[Book, ...] = (),
     finds: Sequence[Find] | None = None,
 ) -> PageContext:
-    """The owner's page context, its assets loaded (see PageAssets.load) and `books`
-    on its shelf; the run sets its own facts with replace()."""
+    """The owner's page context; the run adds its own facts with replace()."""
     assets = PageAssets.load(town, resident, look, books, finds)
     return PageContext(database, town, resident, clock, assets, books=books)
 
 
 def page_version(*parts: bytes) -> str:
-    """A short fingerprint of what an open page holds on to once it has loaded (the
-    stylesheet, the town's art and map, the wording, and the app's build). It
-    changes only when one of them does, and tells the page to load itself again."""
+    """A short fingerprint of what an open page holds on to; when it changes, the page
+    loads itself again."""
     digest = hashlib.sha256()
     for part in parts:
         digest.update(len(part).to_bytes(8, "big"))
@@ -204,8 +190,7 @@ def page_version(*parts: bytes) -> str:
 
 @contextmanager
 def read_only(context: PageContext) -> Iterator[sqlite3.Connection]:
-    """The database read-only, as every page reads it: through the context's
-    `reader` if it has one, or else opened for this alone and closed once done."""
+    """The database read-only, through `reader` or else a connection of its own."""
     if context.reader is not None:
         yield context.reader
         return

@@ -1,25 +1,31 @@
 // The browser's sound, one for everything on the pages that makes it: the town's
-// door (see sound/town) and the tunes it made up, on Its days and at the gallery
-// (see tunes). Sound can only be
-// made in the browser; it is made there with the Web Audio API, so there are no
-// sound files. Browsers let a page make it only after a click, so it is made, or
-// woken, by one. Everything it plays goes out through one volume (see earOut), set
-// by the slider beside the speaker and remembered in this browser. The speaker
-// turns it all on and off, remembered too (see setSound): off, what plays goes on
-// unheard, so once it is on again, it is heard from wherever it has got to.
+// door and the tunes it made up. It is made with the Web Audio API, so there are
+// no sound files, and browsers let a page make it only after a click, so it is
+// made, or woken, by one. Everything goes out through one volume, set by the
+// slider beside the speaker; the speaker turns it all on and off, both remembered
+// in this browser. Off, what plays goes on unheard.
 
 import { keep, kept } from "../browser/kept";
 
 // Where the volume is remembered in this browser, and what it is until it is set
 // (from 0 to 1).
 const KEPT_VOLUME = "hearth volume";
-const FIRST_VOLUME = 0.6;
+const FIRST_VOLUME = 0.77;
 // Where the choice of the sound on or off is remembered in this browser.
 const KEPT_SOUND = "hearth sound";
 
 // The sound as the speaker shows it: off, on, or on but waiting for a click before
 // the browser lets it play.
 export type Sound = "off" | "on" | "waiting";
+
+// The page's audio session, which only Safari has as yet: its type, "auto" by
+// default, or "playback" to be heard with an iPhone set to silent.
+type AudioSession = { type: string };
+declare global {
+  interface Navigator {
+    audioSession?: AudioSession;
+  }
+}
 
 // The browser's sound, made on the first click (browsers allow no sooner), and the
 // volume everything it plays goes out through.
@@ -48,9 +54,10 @@ function changed() {
   }
 }
 
-// How loud everything plays: at the volume, or unheard while the sound is off.
+// How loud everything plays: the volume squared, so the slider's steps sound
+// even, or unheard while the sound is off.
 function loudness(): number {
-  return on ? volume : 0;
+  return on ? volume ** 2 : 0;
 }
 
 // The volume everything goes out through, gliding to how loud it plays now, at once
@@ -124,22 +131,38 @@ export function watchEar(listener: () => void): () => void {
   };
 }
 
-// Make the browser's sound, or wake it, as only a click may; ready once the promise
-// it gives is, with the sound, or null in a browser without the Web Audio API,
-// which stays quiet.
+// Make the browser's sound, or wake it, as only a click may: the sound, once it
+// can play; or null where the browser has no Web Audio API, or will not make or
+// wake it now (as for a touch's pointerdown on an iPhone).
 export async function wakeEar(): Promise<AudioContext | null> {
   if (typeof AudioContext === "undefined") {
     return null;
   }
-  if (ear === null) {
-    ear = new AudioContext();
-    out = ear.createGain();
-    out.gain.value = loudness();
-    out.connect(ear.destination);
-    ear.addEventListener("statechange", changed);
+  try {
+    if (ear === null) {
+      const made = new AudioContext();
+      const through = made.createGain();
+      through.gain.value = loudness();
+      through.connect(made.destination);
+      made.addEventListener("statechange", changed);
+      ear = made;
+      out = through;
+    }
+    if (ear.state !== "running") {
+      await ear.resume();
+    }
+    return ear;
+  } catch {
+    return null;
   }
-  if (ear.state !== "running") {
-    await ear.resume();
+}
+
+// On an iPhone set to silent, the Web Audio API is heard only while the page's
+// audio session is "playback", which also pauses other apps' sound: so set while
+// `through` (a tune asked for plays), and back to the browser's own way after.
+// Nothing in a browser without one.
+export function playThroughSilent(through: boolean) {
+  if (navigator.audioSession) {
+    navigator.audioSession.type = through ? "playback" : "auto";
   }
-  return ear;
 }

@@ -13,13 +13,15 @@ import {
   AskedPage,
   DiaryEntries,
   ListedSection,
+  ListOr,
   PinLine,
   SaidText,
   ThoughtList,
 } from "../shown/shown";
-import { PaintedTitles, PaintingShown } from "../works/Painting";
+import { PaintingShown } from "../works/Painting";
+import { TitleList } from "../works/Titles";
 import { TuneItem, usePlayer } from "../works/Tune";
-import { WorkReader, WorkTitles } from "../works/Works";
+import { useReading, WorkReader } from "../works/Works";
 
 export function Days() {
   const [search] = useSearchParams();
@@ -149,11 +151,15 @@ function PaintedToday({ paintings }: { paintings: DaysData["paintings"] }) {
   return (
     <section className="paintings">
       <h2>{paintings.heading}</h2>
-      {paintings.items.length ? (
-        <PaintedTitles paintings={paintings.items} open={setLooking} />
-      ) : (
-        <p>{paintings.nothing}</p>
-      )}
+      <ListOr items={paintings.items} nothing={paintings.nothing}>
+        {(items) => (
+          <TitleList
+            items={items}
+            keyOf={(painting) => painting.picture}
+            open={setLooking}
+          />
+        )}
+      </ListOr>
       <Popup
         open={looking !== null}
         onClose={() => setLooking(null)}
@@ -168,20 +174,13 @@ function PaintedToday({ paintings }: { paintings: DaysData["paintings"] }) {
 
 // What it made up at the keyboard today, each with a button that plays it.
 function PlayedToday({ tunes }: { tunes: DaysData["tunes"] }) {
-  const { playing, toggle } = usePlayer();
+  const player = usePlayer();
   return (
     <ListedSection
       className="tunes"
       listed={tunes}
       each={(tune) => (
-        <TuneItem
-          key={tune.at.datetime}
-          tune={tune}
-          playing={playing}
-          toggle={toggle}
-          play={tunes.play}
-          stop={tunes.stop}
-        />
+        <TuneItem key={tune.number} tune={tune} player={player} words={tunes} />
       )}
     />
   );
@@ -189,36 +188,22 @@ function PlayedToday({ tunes }: { tunes: DaysData["tunes"] }) {
 
 // What it wrote today, each opening whole in a popup.
 function WrittenToday({ works }: { works: DaysData["works"] }) {
-  // The piece open, and the part chosen (null: the one it opens at).
-  const [reading, setReading] = useState<{
-    number: number;
-    part: number | null;
-  } | null>(null);
+  const { reading, open, go, close, top } = useReading();
   return (
     <section className="works">
       <h2>{works.heading}</h2>
-      {works.items.length ? (
-        <WorkTitles
-          works={works.items}
-          open={(work) => setReading({ number: work.number, part: null })}
-        />
-      ) : (
-        <p>{works.nothing}</p>
-      )}
+      <ListOr items={works.items} nothing={works.nothing}>
+        {(items) => (
+          <TitleList items={items} keyOf={(work) => work.number} open={open} />
+        )}
+      </ListOr>
       <Popup
         open={reading !== null}
-        onClose={() => setReading(null)}
+        onClose={close}
         close={works.close}
-        top={reading && `${reading.number} ${reading.part}`}
+        top={top}
       >
-        {reading && (
-          <WorkReader
-            number={reading.number}
-            part={reading.part}
-            go={(part) => setReading({ ...reading, part })}
-            words={works}
-          />
-        )}
+        {reading && <WorkReader reading={reading} go={go} words={works} />}
       </Popup>
     </section>
   );

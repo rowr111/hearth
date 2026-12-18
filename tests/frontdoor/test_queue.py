@@ -1,5 +1,4 @@
-"""The front door's queue: what comes in at the door, waiting for hearth to
-fetch, do and answer."""
+"""The front door's queue: what comes in, waiting for hearth to fetch, do and answer."""
 
 import json
 import sqlite3
@@ -33,16 +32,13 @@ TAKEN = {"status": 200, "body": {"said": "It is in the mailbox."}}
 
 
 def test_what_may_be_queued_is_every_form_hearth_does_from_the_queue():
-    """What the front door queues (QUEUE_KINDS) is each of the app's actions, those
-    asked at the front door alone, and pairing the owner's device: none left out, so
-    the front door never refuses a form hearth would do."""
+    """QUEUE_KINDS is every form hearth does from the queue (the app's actions, the
+    front door's own, and pairing), so the front door never refuses one."""
     kinds = [*APP_ACTIONS, *DOOR_ACTIONS, PAIR]
     assert sorted(door_constant("store.php", "QUEUE_KINDS")) == sorted(kinds)
 
 
 def test_a_friend_s_forms_the_front_door_counts_are_those_hearth_does_for_them():
-    """What the front door takes from a friend (FRIEND_KINDS) is what hearth does
-    for one (FRIEND_ACTIONS), and of those, a gift alone may be anonymous."""
     kinds = door_constant("store.php", "FRIEND_KINDS")
     assert set(kinds) == FRIEND_ACTIONS
     assert {door_constant("store.php", "GIFT")} == ANONYMOUS_ACTIONS
@@ -169,9 +165,8 @@ def test_once_answered_a_form_keeps_nothing_of_what_it_said(front_door, tmp_path
     )
     push(front_door, QUEUE, {"answers": {note: TAKEN, gift: TAKEN, read: TAKEN}})
     kept = {item["id"]: json.loads(item["fields"]) for item in queued(tmp_path)}
-    # Each still kept a while (a friend's note and gift for the day they count),
-    # but a gift keeps only which of the day's it was, and a read what it asked, by
-    # which asking the same again is matched.
+    # Each kept a while (a friend's note and gift for the day they count), but a gift
+    # keeps only which one it was, and a read what it asked, to match it if asked again.
     assert kept == {note: {}, gift: {"offering": "4"}, read: {"q": "moss"}}
     stored = b"".join(path.read_bytes() for path in tmp_path.glob("store.sqlite3*"))
     assert b"12 Pond Lane" not in stored

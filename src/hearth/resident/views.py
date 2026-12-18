@@ -1,8 +1,6 @@
-"""Views: what the resident thinks of the places, crafts and interests in its life.
-
-One on its mind (named in its own words, see knowledge) may get a view, one sentence
-from what it said of it, which firms up as it holds and fades unthought; a changed
-mind keeps the old view and why. Never about people or itself; one a subject at most.
+"""Views: what the resident thinks of the places, crafts and interests in its life, one
+sentence each, firming as it holds and fading unthought; a changed mind keeps the old.
+Never about people or itself.
 """
 
 import sqlite3
@@ -17,19 +15,17 @@ from hearth.resident.evidence import quoted, same_words
 from hearth.storage import columns, db_day, db_time, from_row, parse_db_day, transaction
 from hearth.words import line_within, sentences
 
-# On its mind on ON_MIND_DAYS different days within ON_MIND_WITHIN, a subject may get
-# a view; at most VIEWS_A_NIGHT are formed or changed a night, and at most
-# SUBJECTS_SHOWN subjects are shown, each with at most SAID_SHOWN of what it said.
+# A subject on its mind on ON_MIND_DAYS days within ON_MIND_WITHIN may get a view;
+# SAID_SHOWN is how much of what it said about each subject is shown.
 ON_MIND_DAYS = 2
 ON_MIND_WITHIN = timedelta(days=7)
 VIEWS_A_NIGHT = 3
 SUBJECTS_SHOWN = 6
 SAID_SHOWN = 3
 
-# How firm a view is, from 0 to 1: it starts at FIRST_FIRMNESS and grows
-# HOLDS_UP_SHARE of the way to 1 each day it holds; a changed mind starts at
-# CHANGED_SHARE of the old (never below LAPSES_UNDER). Unthought past UNTHOUGHT_AFTER
-# it weakens WEAKENS_BY a day, and lapses under LAPSES_UNDER or after LAPSES_AFTER.
+# Firmness, from 0 to 1: each day it holds it grows HOLDS_UP_SHARE of the way to 1,
+# a changed mind starts at CHANGED_SHARE of the old, and unthought past
+# UNTHOUGHT_AFTER it weakens by WEAKENS_BY a day.
 FIRST_FIRMNESS = 0.3
 HOLDS_UP_SHARE = 0.25
 CHANGED_SHARE = 0.5
@@ -42,8 +38,7 @@ LAPSES_AFTER = timedelta(days=28)
 FIRMLY = ((0.7, "you are sure of it"), (0.4, "you think so"))
 STARTING = "you are starting to think so"
 
-# A view is at most MAX_VIEW_CHARS long, why it changed at most MAX_WHY_CHARS, and a
-# sentence it said at most MAX_SAID_CHARS (longer ones are cut).
+# Lengths: a view, why it changed, and a sentence it said (cut, if longer).
 MAX_VIEW_CHARS = 200
 MAX_WHY_CHARS = 160
 MAX_SAID_CHARS = 300
@@ -54,8 +49,7 @@ type Ending = Literal["changed", "lapsed"]
 
 @dataclass(frozen=True, slots=True)
 class Subject:
-    """Something a view can be about: `key` is internal (as in what it knows), `name`
-    how it is named, and `activities` the labels of what can be done at a place."""
+    """What a view can be about; `activities` are the labels of a place's activities."""
 
     key: str
     kind: SubjectKind
@@ -65,8 +59,7 @@ class Subject:
 
 @dataclass(frozen=True, slots=True)
 class View:
-    """What it thinks of a subject. `id` is internal and never shown. `firmness` is
-    as of `held_on`, the last day its subject was on its mind."""
+    """A view of a subject; `firmness` is as of `held_on`, the last day it held."""
 
     id: int
     subject: str
@@ -78,8 +71,7 @@ class View:
     held_on: date
 
     def firmness_on(self, day: date) -> float:
-        """How firm it is on `day`: weaker for each day past UNTHOUGHT_AFTER that
-        its subject has not been on its mind."""
+        """How firm it is on `day`, weaker each unthought day past UNTHOUGHT_AFTER."""
         past = (day - self.held_on).days - UNTHOUGHT_AFTER.days
         return self.firmness * (1 - WEAKENS_BY) ** max(0, past)
 
@@ -102,8 +94,7 @@ class FormerView:
 
 @dataclass(frozen=True, slots=True)
 class ProposedView:
-    """A view reflection gives about a subject, by its key, checked when it is taken
-    in. `why` is needed to change its mind."""
+    """A view from reflection, by subject key; `why` is needed to change its mind."""
 
     subject: str
     text: str
@@ -124,9 +115,8 @@ def on_its_mind(
     texts: Sequence[str],
     notes: Sequence[tuple[str, str]] = (),
 ) -> dict[str, str]:
-    """The subjects its own words name, each with the first sentence that names it:
-    from `texts` (its diary, replies and pins), and a craft also from `notes`, the
-    (craft, text) of what it noted after practicing."""
+    """The subjects its own words name, each with the first sentence naming it; a craft
+    also from `notes`, the (craft, text) of its practice notes."""
     sentences = [sentence for text in texts for sentence in _sentences(text)]
     worded = [(sentence, content_words(sentence)) for sentence in sentences]
     said: dict[str, str] = {}
@@ -206,9 +196,8 @@ class Views:
         day: date,
         at: datetime,
     ) -> ViewChanges:
-        """Take in up to VIEWS_A_NIGHT views of subjects shown (`said` holds what it
-        said of each, for evidence, and `names` how each is named); one of a subject
-        it thinks something of already changes its mind, with a why. All or none."""
+        """Take in up to VIEWS_A_NIGHT views, all or none, quoting `said`; a view of a
+        subject it already has a view of changes its mind, and needs a why."""
         formed: list[View] = []
         changed: list[tuple[View, View]] = []
         with transaction(self.conn):
@@ -252,8 +241,7 @@ class Views:
         return ViewChanges(formed=tuple(formed), changed=tuple(changed))
 
     def hold(self, day: date) -> list[View]:
-        """Each view whose subject was on its mind on `day`, and that it did not form
-        or change that day, holds up and grows firmer, all at once. Returns them."""
+        """Firm up views on its mind on `day`, not ones formed then: those firmed."""
         on_mind = self.on_mind_on(day)
         held = []
         with transaction(self.conn):
@@ -270,8 +258,7 @@ class Views:
         return held
 
     def fade(self, day: date, at: datetime) -> list[View]:
-        """Let lapse the views too weak by `day`, or unthought for LAPSES_AFTER, all
-        at once. Returns them."""
+        """Let lapse views too weak, or unthought for LAPSES_AFTER: those lapsed."""
         lapsed = [
             view
             for view in self.current()

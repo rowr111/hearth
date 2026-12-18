@@ -26,9 +26,8 @@ NOTES_COUNTED_FOR = timedelta(days=1)
 
 @dataclass(frozen=True)
 class Conversations:
-    """Conversations as the note page and Letters list them: the reader's own, if
-    `yours` names them (with their notes still waiting or discarded), and none of
-    `besides`'s; `write` gives each person their form to write back."""
+    """Conversations as the note page and Letters list them: `yours`'s own (with notes
+    waiting or discarded), none of `besides`'s; `write` is each person's reply form."""
 
     page: Page
     yours: str | None = None
@@ -36,8 +35,7 @@ class Conversations:
     write: Mapping[str, Data] = field(default_factory=dict)
 
     def shown(self, heading: str, nothing: str, month: str = "") -> Data:
-        """The latest conversations, and earlier ones by year and month, with the
-        one `month` names open."""
+        """The latest conversations, then earlier ones by month, `month` open."""
         letters, yours, besides = Letters(self.page.conn), self.yours, self.besides
         latest = letters.conversations(CONVERSATIONS_SHOWN, yours, besides, yours)
         earlier = letters.earlier_conversations(
@@ -61,9 +59,8 @@ class Conversations:
         month: str,
         opened: Callable[[list[int]], list[Data]],
     ) -> Data | None:
-        """The conversations before the latest, by the real month of their latest
-        letter, newest first; the newest year and `month` open, `opened` making
-        that month's. None if there are none."""
+        """Earlier conversations by the real month of their latest letter, newest first,
+        with the newest year and `month` open; None if there are none."""
         if not earlier:
             return None
         words, clock = self.page.words, self.page.context.clock
@@ -147,9 +144,7 @@ class Conversations:
         }
 
     def _letter_line(self, letter: Letter, yours: bool) -> Data:
-        """A letter: who wrote it (by name, or as the reader), when, in real time,
-        and what it says; a note only its writer sees says it waits or was
-        discarded."""
+        """A letter; a note only its writer sees says it waits or was discarded."""
         page = self.page
         words = page.words
         reply = letter.from_resident
@@ -209,6 +204,7 @@ def pin_item(page: Page, pin: Pin, answered: set[int]) -> Data:
     """A pin on the noticeboard, and whether a note has answered it."""
     words = page.words
     return {
+        "id": pin.id,
         "kind": pin.kind,
         "kindShown": words.say(f"cards.board.kinds.{pin.kind}"),
         "said": written(page.said, pin.text),
@@ -260,8 +256,7 @@ def note_form(
     sender: Data | None = None,
     again: str | None = None,
 ) -> Data:
-    """The form to leave the resident a note, on the note page and Letters: whom
-    it is from, the pin it answers, and when `writer` may write again, if not now."""
+    """The form to leave the resident a note, on the note page and Letters."""
     words, letters = page.words, Letters(page.conn)
     return {
         "heading": words.say("note.title", name=page.names.name),

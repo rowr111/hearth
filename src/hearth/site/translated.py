@@ -1,9 +1,6 @@
-"""What the pages show of what was written (the resident's words and the owner's),
-in the page's language: from the translations table (see translations), or as it
-was written while there is no translation yet.
-
-Each page makes its own, with its read-only connection. A text is looked up by its
-words, once, and remembered for the rest of the page.
+"""What was written (the resident's words and the owner's) in the page's language:
+from the translations table, or as written while there is none yet. Each lookup is
+remembered for the rest of the page.
 """
 
 import sqlite3
@@ -21,15 +18,13 @@ class Translated:
         self._found: dict[str, str | None] = {}
 
     def text(self, source: str) -> str:
-        """`source` in the page's language, or as it was written: plain text, which
-        the page escapes."""
+        """`source` in the page's language, or as it was written."""
         found = self._find(source)
         return found if found is not None else source
 
     def as_written(self, source: str) -> bool:
-        """Whether `source` shows as it was written on a page in another language
-        than English, with no translation yet: the page marks it as English, since
-        what has no translation yet is almost always the resident's own English."""
+        """Whether `source` shows untranslated on a page not in English; the page marks
+        it as English, as that is almost always the resident's own."""
         return self.language != ENGLISH and self._find(source) is None
 
     def _find(self, source: str) -> str | None:

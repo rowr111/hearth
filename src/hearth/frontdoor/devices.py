@@ -1,11 +1,6 @@
-"""The owner's devices at the front door, and the forms they sign there.
-
-The front door's host cannot be vouched for, so each owner's form there is signed on
-its device with a key the front door never sees, or refused (reads and friends' notes
-are not signed). A device pairs once with a code from `hearth front-door pair-device
-NAME`, typed in on the Friends page; the pairing form (PAIR) carries the public half
-of the browser's key (ECDSA, P-256), which signs every form after, with when and a
-one-time number. Nothing here stops a front door changing the app it serves.
+"""The owner's devices at the front door. Its host is not trusted, so every owner form
+is signed on a paired device with an ECDSA key the front door never sees, or refused
+(reads and friends' notes are not signed). A host could still change the app itself.
 """
 
 import base64
@@ -28,8 +23,7 @@ from hearth import storage
 from hearth.errors import HearthError
 from hearth.storage import columns, db_time, from_row
 
-# Where the form that pairs a device is sent, the field a form's signature is
-# carried in, and the field the form that pairs a device carries its public key in.
+# The pairing form's path, and the fields that carry a signature and a public key.
 PAIR = "/api/pair"
 SIGNED = "signed"
 KEY = "key"
@@ -43,7 +37,6 @@ CODE_LASTS = timedelta(minutes=10)
 # are kept a little longer, as the time kept with them is to the second.
 SIGNED_WITHIN = timedelta(minutes=10)
 NONCES_KEPT_FOR = SIGNED_WITHIN + timedelta(minutes=1)
-# The most characters a device's name may have.
 MOST_NAME_CHARACTERS = 40
 # A signature: the device's id (0 when pairing), when, in ms, then the one-time
 # number and signature in unpadded base64url, by the code (32 bytes) or key (64).
@@ -55,8 +48,7 @@ SIGNATURE = re.compile(
 # What a device's public key looks like: a point on P-256, uncompressed (65 bytes),
 # in base64url, with no padding, as browsers give it.
 PUBLIC_KEY = re.compile(r"[A-Za-z0-9_-]{87}")
-# How many bytes each of the two numbers of a signature by a device's key (r and
-# s, one after the other, as browsers sign) is.
+# Bytes in each of a signature's two numbers, r and s, one after the other.
 NUMBER_BYTES = 32
 # What every signed text begins with, so a signature made for something else is
 # never taken for one of these.
@@ -82,9 +74,8 @@ class FormNotTaken(DeviceError):
 
 @dataclass(frozen=True)
 class Device:
-    """One of the owner's devices (the owner_devices table): its id, its name, when
-    its code was made, when it was paired (None while its code waits to be typed
-    in), and when it last signed a form."""
+    """One of the owner's devices; `paired_at` None while its code waits, `used_at` when
+    it last signed a form."""
 
     id: int
     name: str
@@ -100,9 +91,8 @@ class Devices:
         self.conn = conn
 
     def new_code(self, name: str, now: datetime) -> str:
-        """A code to pair a device named `name`, from `now` for CODE_LASTS, in groups of
-        CODE_GROUP joined by hyphens; a code waiting for that name gives way. Raises
-        DeviceError if no device can have the name, or a paired one has it."""
+        """A pairing code for `name`, replacing any still waiting for it. Raises
+        DeviceError for a bad name, or one a paired device already has."""
         name = name.strip()
         if not name or len(name) > MOST_NAME_CHARACTERS or not name.isprintable():
             raise DeviceError(
@@ -128,8 +118,7 @@ class Devices:
         )
 
     def everyone(self, now: datetime) -> list[Device]:
-        """Every device paired, and every one whose code still waits at `now`, by
-        name."""
+        """Paired devices and those whose code still waits at `now`, by name."""
         rows = self._select(
             "paired_at IS NOT NULL OR made_at > ?", (db_time(now - CODE_LASTS),)
         )
@@ -151,9 +140,8 @@ class Devices:
     def signer(
         self, kind: str, fields: Mapping[str, str], now: datetime
     ) -> tuple[Device, dict[str, str]]:
-        """The device that signed the owner's form `fields` to `kind` (by its SIGNED
-        field), now taken as theirs, or for PAIR the device paired now; with the form's
-        other fields. Raises FormNotTaken, saying why, if it is not one to take."""
+        """The device that signed the form `fields` to `kind` (for PAIR, the one now
+        paired) and the form's other fields. Raises FormNotTaken, with why, if not."""
         signed = fields.get(SIGNED)
         rest = {name: value for name, value in fields.items() if name != SIGNED}
         found = SIGNATURE.fullmatch(signed) if signed is not None else None
@@ -211,8 +199,7 @@ class Devices:
         return from_row(Device, row), rest
 
     def _waiting(self, text: bytes, signature: str, now: datetime) -> Device | None:
-        """The device whose code, still waiting at `now`, signed `text` as
-        `signature`, if any."""
+        """The waiting device whose code signed `text` as `signature`, if any."""
         rows = self._select(
             "paired_at IS NULL AND made_at > ?", (db_time(now - CODE_LASTS),)
         )
@@ -237,8 +224,7 @@ class Devices:
         ).fetchall()
 
     def _forget_unpaired(self, now: datetime) -> None:
-        """Forget every code that has run out by `now` without a device typing it
-        in."""
+        """Forget every code run out by `now` without a device typing it in."""
         self.conn.execute(
             "DELETE FROM owner_devices WHERE paired_at IS NULL AND made_at <= ?",
             (db_time(now - CODE_LASTS),),
@@ -248,11 +234,9 @@ class Devices:
 def signed_text(
     kind: str, device: int, at: int, nonce: str, fields: Mapping[str, str]
 ) -> bytes:
-    """What a device signs for a form to `kind` by `device` (0 when pairing) at `at`
-    (ms since 1970, by its clock) with the one-time `nonce`, of `fields` but the
-    signature, as the app makes it (asking/signing.ts): by name in UTF-8 order, each
-    name and value as its byte length, a colon and itself, so no two forms read
-    alike. Raises UnicodeEncodeError for text that cannot be UTF-8."""
+    """The bytes a device signs for a form, as the app's asking/signing.ts makes them:
+    fields by name in UTF-8 order, each name and value length-prefixed so no two forms
+    read alike. `at` is ms since 1970; raises UnicodeEncodeError if not UTF-8."""
     text = SIGNED_FOR + f"{kind}\n{device}\n{at}\n{nonce}\n".encode()
     for name in sorted(fields, key=lambda name: name.encode()):
         for part in (name, fields[name]):
@@ -262,8 +246,7 @@ def signed_text(
 
 
 def pairing_signature(code: str, text: bytes) -> str:
-    """The signature of `text` with the code `code`, as typed in, as the form that
-    pairs a device is signed: HMAC-SHA256, in base64url, with no padding."""
+    """`text` signed with the pairing `code`: HMAC-SHA256, in unpadded base64url."""
     digest = hmac.new(code.encode(), text, hashlib.sha256).digest()
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
 
@@ -286,9 +269,7 @@ def _code_signs(code: str, text: bytes, signature: str) -> bool:
 
 
 def _key_signs(key: str, text: bytes, signature: str) -> bool:
-    """Whether `signature` is `text`'s, signed by the device whose public key is
-    `key`: ECDSA on P-256, with SHA-256, its two numbers one after the other (see
-    NUMBER_BYTES)."""
+    """Whether `key` signed `text` as `signature`: ECDSA on P-256 with SHA-256."""
     public = public_key(key)
     numbers = _unbase64url(signature)
     if public is None or len(numbers) != 2 * NUMBER_BYTES:

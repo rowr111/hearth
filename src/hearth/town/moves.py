@@ -96,29 +96,31 @@ CONDITIONS = {
 
 @dataclass(frozen=True, slots=True)
 class Activity:
-    """Something to do in a place, such as tinkering at the workbench. `writes`,
-    `reads` and `removes` name what finishing it writes, reads or takes away;
-    `only_when`, a condition it needs; `skill`, the craft it practices; `sleep`, that
-    it is sleep; `may_find`, the chance of a find, and `with_find`, what it does with
-    one; `costs`, what one go raises; `until_dawn`, ending at dawn if sooner; `tends`,
-    the chore it keeps going; `mends`, working on the next half-mended thing."""
+    """Something to do in a place, such as tinkering at the workbench."""
 
     label: str
     doing: str
     minutes: float
     when: frozenset[str]
     satisfies: Mapping[str, float]
+    # What finishing it writes, and reads.
     writes: Writing | None = None
     reads: Reading | None = None
     only_when: str | None = None
+    # What finishing it takes away.
     removes: Removal | None = None
     skill: Skill | None = None
     sleep: bool = False
+    # The chance of a find, and what it does with the find it holds.
     may_find: float = 0.0
     with_find: WithFind | None = None
+    # How much one go raises each need.
     costs: Mapping[str, float] = field(default_factory=dict)
+    # Ends at dawn, if that is sooner.
     until_dawn: bool = False
+    # The chore it keeps going.
     tends: str | None = None
+    # Works on the next half-mended thing.
     mends: bool = False
 
     def possible_in(self, part_of_day: str) -> bool:

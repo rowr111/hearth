@@ -1,5 +1,4 @@
-"""Doing what came in at the front door (see frontdoor.queue): each item as the
-owner's page does it, checked first, once, and answered."""
+"""Doing each item that came in at the front door: checked, done once and answered."""
 
 import json
 import logging
@@ -35,9 +34,8 @@ BAD_REQUEST = {
 
 @pytest.fixture
 def town(tmp_path):
-    """A database, with the owner's device the tests' items are signed by paired in
-    it (see front_door.item), a connection to it, and the owner's page context for
-    it."""
+    """A connection to a database with the device that signs the tests' items paired
+    in it, and the owner's page context."""
     path = tmp_path / "hearth.sqlite3"
     conn = storage.connect(path)
     paired_device(conn)
@@ -56,8 +54,7 @@ def answered(conn, given):
 
 
 def letters(conn):
-    """Every letter, newest first, as (who it is from, what it says), a friend's
-    note not checked yet too."""
+    """Every letter, newest first, as (person, text), notes not checked yet too."""
     rows = conn.execute("SELECT person, text FROM letters ORDER BY at DESC, id DESC")
     return [(row["person"], row["text"]) for row in rows]
 
@@ -87,8 +84,7 @@ def friend_added(conn):
 
 
 def gift_offered(conn, giver=KEEPER):
-    """The day's gifts offered to `giver`, the owner unless said, and the bell among
-    them chosen to leave."""
+    """Offer `giver` the day's gifts, and choose the bell among them to leave."""
     offered = [(CAKE, False), (BELL, False)]
     _, bell = Offerings(conn).offer(giver, NOW.date(), offered, NOW)
     return {"offering": str(bell.id)}

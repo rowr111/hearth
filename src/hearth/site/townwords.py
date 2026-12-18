@@ -1,12 +1,6 @@
-"""The town's own words in each language the pages come in: what its places are
-called, how being in them and walking to each reads, how its activities read, and
-what its finds are called.
-
-English comes from the town itself (places.toml, finds.toml). Each other language has
-content/<language>/town.toml, keyed as the town is and checked when hearth starts:
-every place, activity and find, with all its words, and nothing else. In Japanese a
-place's `where` is its bare name, as the sentences add the particles. What the
-resident names itself, such as a craft it took up, keeps its own words.
+"""The town's own words in each language: its places, activities and finds. English is
+the town's own; each other language has content/<code>/town.toml, keyed as the town
+is and checked when hearth starts.
 """
 
 from collections.abc import Mapping, Sequence
@@ -32,9 +26,8 @@ class TownWordsError(HearthError):
 
 @dataclass(frozen=True, slots=True)
 class PlaceWords:
-    """A place's name ("the garden"), how being there reads ("in the garden"), the
-    move that goes there ("go to the garden") and how the walk reads while under
-    way ("walking to the garden")."""
+    """A place's words: "the garden", "in the garden" (in Japanese the bare name),
+    "go to the garden" and "walking to the garden"."""
 
     name: str
     where: str
@@ -44,8 +37,7 @@ class PlaceWords:
 
 @dataclass(frozen=True, slots=True)
 class ActivityWords:
-    """An activity as it is offered ("water the herbs") and as it reads while under
-    way ("watering the herbs")."""
+    """An activity's words: "water the herbs" and "watering the herbs"."""
 
     label: str
     doing: str
@@ -53,9 +45,8 @@ class ActivityWords:
 
 @dataclass(frozen=True, slots=True)
 class TownWords:
-    """The town's words in one language: its places by key, its activities by their
-    English label, its finds by their English name, and which place each move that
-    walks somewhere goes to, by that move's English label."""
+    """The town's words in one language: places by key, the rest by their English label
+    or name, and `walks_to` each walk's place."""
 
     places: Mapping[str, PlaceWords]
     activities: Mapping[str, ActivityWords]
@@ -68,9 +59,8 @@ class TownWords:
         return words.where if words is not None else ""
 
     def move(self, label: str) -> str:
-        """A move it chose, by its English label (as the thoughts keep it): an
-        activity, or a walk to a place; anything else, such as an activity of a
-        craft it took up, as it is."""
+        """A move by its English label (as the thoughts keep it); one the town does not
+        know, such as a craft's activity, stays as it is."""
         if label in self.activities:
             return self.activities[label].label
         if label in self.walks_to:
@@ -78,8 +68,7 @@ class TownWords:
         return label
 
     def doing(self, move: Move) -> str:
-        """How a move reads while under way; one the town does not know, as the
-        move itself has it."""
+        """How a move reads under way; an unknown one as the move has it."""
         if isinstance(move, Activity):
             words = self.activities.get(move.label)
             return words.doing if words is not None else move.doing
@@ -110,8 +99,7 @@ def english_words(town: Town, finds: Sequence[Find]) -> TownWords:
 def load_town_words(
     town: Town, finds: Sequence[Find], directory: Path = CONTENT_DIR
 ) -> dict[str, TownWords]:
-    """The town's words in every language, by its code, each checked against the
-    town and its finds (see above)."""
+    """The town's words in every language, by code, each checked against the town."""
     english = english_words(town, finds)
     words = {ENGLISH: english}
     for code in LANGUAGES:
@@ -121,8 +109,7 @@ def load_town_words(
 
 
 def town_wording_files(directory: Path = CONTENT_DIR) -> list[bytes]:
-    """Each other language's file as it is: part of what an open Town page holds on
-    to (see page_version)."""
+    """Each other language's file as it is, for page_version."""
     return [
         _path(directory, code).read_bytes() for code in LANGUAGES if code != ENGLISH
     ]
@@ -167,8 +154,7 @@ def _language_words(
 def _entries(
     value: object, english: Mapping[str, object], fields: Sequence[str], where: str
 ) -> dict[str, dict[str, str]]:
-    """A table of the town's places or activities, each with exactly `fields`, all
-    text, and the same keys as English."""
+    """A table of places or activities, each with exactly `fields`, keyed as English."""
     entries = {}
     for key, words in _same_keys(value, english, where).items():
         if not isinstance(words, dict) or set(words) != set(fields):

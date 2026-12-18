@@ -1,16 +1,6 @@
-"""Deploying the front door: copying its code to its web host, over SSH.
-
-The front door (the project's frontdoor folder) is plain PHP. Its one public file and
-its .htaccess go in the host's web folder, the public file told where the front
-door's own folder is (see folder_line); its code goes in that folder of its own,
-outside the web folder, where no request can reach it. The code is copied in beside
-the old and then swapped in, so the site never runs half of each. The settings
-(config.php) and what the front door keeps (data/) are never touched: the first
-time, config.php is made from config.example.php, to fill in on the host.
-
-It uses the system's own ssh and scp, with keys only (it never asks for a password),
-and ends by asking the deployed front door for its health on the host itself, with
-the host's own PHP, so it works before the site's address does.
+"""Deploying the front door's PHP to its web host over SSH, with keys only. Its code
+goes outside the web folder, where no request can reach it, and is swapped in whole;
+the host's config.php and data/ are never touched.
 """
 
 import shlex
@@ -26,11 +16,9 @@ from hearth.errors import HearthError
 FRONT_DOOR = PROJECT_ROOT / "frontdoor"
 # The files that go in the web folder, and nothing else does.
 PUBLIC_FILES = ("index.php", ".htaccess")
-# The line in index.php that says where the front door's own folder is, as it comes,
-# which deploy writes for where it puts the folder (see folder_line).
+# index.php's line naming the front door's own folder, which deploy rewrites.
 FOLDER_LINE = "$frontDoor = __DIR__ . '/../frontdoor';"
-# Never ask for a password or anything else (keys only), and give up on a host that
-# does not answer.
+# Keys only, never a password prompt; and give up on a host that does not answer.
 SSH_OPTIONS = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=20")
 
 type Run = Callable[[list[str]], str]
@@ -46,9 +34,7 @@ def deploy(
     run: Run | None = None,
     front_door: Path = FRONT_DOOR,
 ) -> str:
-    """Deploy the front door to `host` as `version`, and return what its health
-    check answers there. `run` runs a command and returns what it printed (the
-    system's, by default)."""
+    """Deploy to `host` as `version`; returns what the health check there answers."""
     run = run or run_command
     folder, web = shlex.quote(host.folder), shlex.quote(host.web)
     target = host.login
@@ -66,8 +52,8 @@ def deploy(
         "&& if [ ! -e config.php ]; then cp config.example.php config.php "
         "&& chmod 600 config.php; fi"
     )
-    # The front door's health, asked of it with the host's own PHP, as a request
-    # for /health over HTTPS would (over plain HTTP, it would only be sent there).
+    # Its health check, run with the host's own PHP as a request for /health over
+    # HTTPS (one over plain HTTP would only be redirected).
     health = (
         "REQUEST_METHOD=GET REQUEST_URI=/health HTTPS=on HTTP_HOST=localhost "
         f"{shlex.quote(host.php)} {web}/index.php"
@@ -100,10 +86,8 @@ def deploy(
 
 
 def folder_line(host: FrontDoorHost) -> str:
-    """The line index.php is given to say where the front door's own folder is on
-    `host`: from the top, if its folder is given so; or else from the web folder, as
-    both are from the login's home folder. Raises DeployError if that cannot be known
-    here (a web folder from the top, and the front door's from the home folder)."""
+    """index.php's line naming the front door's folder on `host`, absolute or from the
+    web folder; DeployError if only the web folder is absolute."""
     if host.folder.startswith("/"):
         return f"$frontDoor = '{host.folder}';"
     if host.web.startswith("/"):
@@ -116,8 +100,7 @@ def folder_line(host: FrontDoorHost) -> str:
 
 
 def current_version(project: Path = PROJECT_ROOT) -> str:
-    """The version to deploy: the commit it is at, marked if anything is changed
-    since, or "unknown" without git."""
+    """The commit to deploy (git describe, marked if dirty); "unknown" without git."""
     try:
         return run_command(
             ["git", "-C", str(project), "describe", "--always", "--dirty"]
@@ -127,8 +110,7 @@ def current_version(project: Path = PROJECT_ROOT) -> str:
 
 
 def run_command(command: list[str], error: type[Exception] = DeployError) -> str:
-    """Run a command, and return what it printed; `error` (DeployError, unless
-    given) if it fails, or cannot be found."""
+    """Run `command`: what it printed. Raises `error` if it fails or cannot be found."""
     try:
         done = subprocess.run(command, capture_output=True, text=True, check=False)
     except OSError as failed:

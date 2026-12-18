@@ -4,6 +4,9 @@
 
 import type { TownCards } from "../../data/town";
 
+// The canvas's 2D context, which every drawing function draws with.
+export type Pen = CanvasRenderingContext2D;
+
 // A picture in the art: so many tiles wide and high, with a row of palette
 // characters for each row of its pixels.
 export type Drawn = { width: number; height: number; rows: string[] };
@@ -33,14 +36,10 @@ export type Placed = {
   card?: keyof TownCards;
 };
 
-// The town's map, or one of its rooms, which are maps of their own: its tiles, each
-// cell's tiles worked out by hearth in the order they are drawn (its ground, then
-// any edges over it), the objects on it, where the resident stands at each place
-// (in a room, at each of its activities, by the door and in the middle), the walk
-// along each path ("from>to"), and the indoor places' rooms; in a room, what is done
-// in its bed and which object that is, its seats, and the objects that come to life
-// as it does something (see Animated); where it is while doing an outdoor activity
-// with a spot of its own; and the pose of each activity with one.
+// The town's map, or one of its rooms (maps of their own): its tiles, each cell's
+// worked out by hearth in drawing order, its objects, the resident's spots and
+// walks ("from>to"), the indoor places' rooms; in a room, its bed and what is done
+// in it, seats and Animated objects; outdoor activities' spots, and the poses.
 export type TownMap = {
   width: number;
   height: number;
@@ -59,11 +58,9 @@ export type TownMap = {
   poses: Record<string, string>;
 };
 
-// A piece of a room's furniture shown in frames that take turns while some of the
-// place's activities are under way: a seat the resident does them in, as it reads
-// in the den's beanbag, its frames the pictures of it with the resident in it; or
-// an object that comes to life as it does them, as the gallery's jukebox lights up
-// while it listens to a tune. The object, those activities, and its frames.
+// Furniture shown in frames that take turns during some of the place's activities:
+// a seat the resident does them in (the den's beanbag, as it reads), or an object
+// that comes to life (the gallery's jukebox, as it listens).
 export type Animated = {
   object: string;
   activities: string[];
@@ -75,14 +72,9 @@ export type Weather = { kind: string; wind: string | null };
 // How a chore stands (see hearth's chores): tended lately, wearing off, or let go.
 export type ChoreState = "going" | "low" | "out";
 
-// How the resident is, as the Town page draws it (see town_state): where it is,
-// whether it is asleep, the walk under way with its start and end in real time
-// (milliseconds), the indoor place it is in, if any, the activity under way, if
-// any, whether mail is waiting, how the chores stand, how many finds it has kept,
-// whether a gift waits in the old willow's hollow, what is pinned on the
-// noticeboard, when it last chose what to do (real time), the
-// town's hour, with its fraction, the weather it last heard, and the tune it put on
-// from the gallery's jukebox, while it listens.
+// How the resident is, as the Town page draws it (see town_state): where it is and
+// what it does, its walk in real time (ms), mail, chores, finds, the hollow's gift,
+// the pins, when it last chose (real time), the hour, the weather and its tune.
 export type TownState = {
   place: string;
   asleep: boolean;

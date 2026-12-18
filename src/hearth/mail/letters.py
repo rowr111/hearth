@@ -1,7 +1,6 @@
-"""Letters: notes people leave for the resident, and its replies, in conversations
-each with one person ('keeper' or a person's id, never shown); a note answering a pin
-begins a new one. Notes hold no links, as anyone can read what hearth says, and a
-friend's is checked before the resident reads it, and discarded if it fails.
+"""Letters: notes people leave for the resident and its replies, in conversations with
+one person each. Notes hold no links, as anyone can read what hearth says; a friend's
+is checked before the resident reads it, and discarded if it fails.
 """
 
 import random

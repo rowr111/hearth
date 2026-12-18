@@ -8,7 +8,7 @@ from datetime import datetime
 from hearth.loop.life import Life
 from hearth.state import HAPPENINGS, WEATHER, Happenings
 from hearth.storage import transaction
-from hearth.thinking.happener import Happener, HappeningContext
+from hearth.thinking.town.happener import Happener, HappeningContext
 from hearth.town.chores import Chores
 from hearth.town.happenings import REPEAT_WITHIN, next_moment
 from hearth.town.moves import Activity, Move

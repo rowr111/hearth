@@ -174,7 +174,15 @@ def test_choosing_the_browser_s_own_language_clears_the_choice(server):
 
 @pytest.mark.parametrize(
     "back",
-    ["https://example.com/", "//example.com/", "/../.env", "/days?x=1", "", "town"],
+    [
+        "https://example.com/",
+        "//example.com/?q=moss",
+        "/../.env",
+        "/days/?x=1",
+        "",
+        "town",
+        "http://[",
+    ],
 )
 def test_the_picker_only_ever_sends_the_browser_back_to_hearth_s_own_pages(
     server, back
@@ -182,6 +190,20 @@ def test_the_picker_only_ever_sends_the_browser_back_to_hearth_s_own_pages(
     status, headers, _ = choose(server, "ja", back=back)
     assert status == 303
     assert headers["Location"] == "/"
+
+
+@pytest.mark.parametrize(
+    ("back", "location"),
+    [
+        ("/days?thoughts=1&month=2026-11", "/days?thoughts=1&month=2026-11"),
+        ("/friends?q=moss", "/friends?q=moss"),
+        # A line break in the query stays written as one, never in the header.
+        ("/?q=a%0D%0ASet-Cookie:%20x", "/?q=a%0D%0ASet-Cookie%3A%20x"),
+    ],
+)
+def test_the_picker_goes_back_with_what_the_page_had_open(server, back, location):
+    _, headers, _ = choose(server, "ja", back=back)
+    assert headers["Location"] == location
 
 
 @pytest.mark.parametrize(

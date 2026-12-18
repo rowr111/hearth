@@ -1,7 +1,6 @@
-"""Crafts the resident chooses to learn, with the owner's approval: asked for in
-nightly reflection (a name, a reason, evidence from its day, a place to practice it)
-and answered on the note page, where a yes makes it an activity there. One left
-unpracticed for SET_ASIDE_AFTER is set aside, and can be taken up again unasked.
+"""Crafts the resident asks to learn in nightly reflection, and the owner answers on the
+note page; a yes makes it an activity at its place. One left unpracticed is set aside,
+and can be taken up again unasked.
 """
 
 import re
@@ -21,9 +20,8 @@ from hearth.words import line_within, one_line, whole_sentences
 # The owner's answer to its ask to learn a craft.
 type Answer = Literal["yes", "no"]
 
-# At most this many crafts of its own, and one ask waiting at a time. A craft the
-# owner said no to is not asked for again until ASK_AGAIN_AFTER has passed, in real
-# time.
+# At most this many crafts of its own, with one ask waiting at a time; after a no,
+# not asked for again for ASK_AGAIN_AFTER, in real time.
 MAX_OWN_CRAFTS = 3
 ASK_AGAIN_AFTER = timedelta(days=7)
 
@@ -46,9 +44,8 @@ MAX_NOTE_CHARS = 300
 
 @dataclass(frozen=True, slots=True)
 class Craft:
-    """A craft the resident asked to learn; `id` and `place` are internal. `answer` is
-    None while waiting, then "yes" or "no"; `set_aside_at` and `taken_up_at` are when
-    it was last set aside and taken up again, if ever."""
+    """A craft it asked to learn; `place` is internal. `answer` is None while waiting;
+    `set_aside_at` and `taken_up_at` are the latest of each, if any."""
 
     id: int
     name: str
@@ -65,8 +62,7 @@ class Craft:
 
 @dataclass(frozen=True, slots=True)
 class ProposedCraft:
-    """A craft reflection asks for. `place` is the internal key of where it would
-    practice it."""
+    """A craft reflection asks for; `place` is the key of where it would practice it."""
 
     name: str
     place: str
@@ -104,8 +100,8 @@ class Crafts:
         town: Town,
         real_time: Callable[[datetime], datetime] = same_moment,
     ) -> None:
-        """`real_time` gives the real moment of a town moment (see clock): the wait
-        before asking again after a no is a real week, since it is about the owner."""
+        """`real_time` turns town time into real: the wait after a no is a real week, as
+        the owner lives in real time."""
         self.conn = conn
         self.town = town
         self._real_time = real_time
@@ -113,9 +109,8 @@ class Crafts:
     def ask(
         self, proposed: ProposedCraft, day_texts: Sequence[str], at: datetime
     ) -> Craft | None:
-        """Take in an ask passing every check: a plain short name of a craft it has
-        not, nor was told no to lately; a real place without that activity; a reason;
-        evidence from `day_texts`; room, with nothing waiting. The ask, or None."""
+        """The ask, if it passes every check (a plain new name, a real place, a reason,
+        evidence from `day_texts`, room and nothing waiting); else None."""
         name = one_line(proposed.name).lower()
         reason = line_within(proposed.reason, MAX_REASON_CHARS)
         evidence = quoted(proposed.evidence, day_texts)
@@ -153,8 +148,7 @@ class Crafts:
         return found[-1] if found else None
 
     def own(self) -> list[Craft]:
-        """The crafts of its own in use: every ask the owner said yes to, not set
-        aside, oldest first."""
+        """Crafts in use: those the owner said yes to, not set aside, oldest first."""
         return self._select("answer = 'yes' AND archived_at IS NULL")
 
     def set_aside(self) -> list[Craft]:
@@ -164,9 +158,8 @@ class Crafts:
     def set_aside_idle(
         self, at: datetime, last_go: Callable[[str], datetime | None]
     ) -> list[Craft]:
-        """Set aside each craft of its own with no go for SET_ASIDE_AFTER since its
-        last (`last_go`), since it was taken up again or since the owner said yes,
-        whichever was latest. Returns the crafts set aside now."""
+        """Set aside each craft idle for SET_ASIDE_AFTER (from its last go, taking up or
+        yes, whichever is latest): those set aside."""
         idle = []
         for craft in self.own():
             since = max(
@@ -188,9 +181,7 @@ class Crafts:
         return [replace(craft, set_aside_at=at) for craft in idle]
 
     def take_up(self, name: str, at: datetime) -> Craft | None:
-        """Take a set-aside craft up again at `at`, if there is room for it under
-        MAX_OWN_CRAFTS: it has SET_ASIDE_AFTER from then before it can be set aside
-        again. Returns it, or None if it is not set aside or there is no room."""
+        """Take a set-aside craft up again, if there is room: the craft, or None."""
         found = [craft for craft in self.set_aside() if craft.name == name]
         if not found or len(self.own()) >= MAX_OWN_CRAFTS:
             return None
@@ -202,8 +193,7 @@ class Crafts:
         return replace(found[0], set_aside_at=None, taken_up_at=at)
 
     def answer(self, craft_id: int, yes: bool, at: datetime) -> Craft | None:
-        """The owner's answer to the waiting ask. Returns the ask, now answered, or
-        None if that ask is not waiting."""
+        """Keep the owner's answer: the ask, answered, or None if it is not waiting."""
         waiting = self.waiting()
         if waiting is None or waiting.id != craft_id:
             return None
@@ -239,9 +229,7 @@ class Crafts:
         )
 
     def add_note(self, at: datetime, craft: str, text: str) -> PracticeNote | None:
-        """Keep a note on a go at a craft, as much of it as fits in MAX_NOTE_CHARS
-        in whole sentences. Returns None if the note is empty, or its first
-        sentence alone is far too long."""
+        """Keep a note, whole sentences within MAX_NOTE_CHARS; None if none fit."""
         words = whole_sentences(text, MAX_NOTE_CHARS)
         if not words:
             return None

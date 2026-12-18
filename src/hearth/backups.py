@@ -1,9 +1,6 @@
-"""Daily backups of the data folder: the database, by SQLite's own backup (safe
-while hearth runs; notes still waiting to be checked are left out, as one may yet
-be discarded), and the diary, works and identity. Each day's goes in a folder named
-for the day, made under PARTIAL until whole, and the newest KEEP_DAYS are kept. A
-backup that fails is logged and tried the next day, never stopping the loop; the
-copies made before an upgrade are kept for good.
+"""Daily backups of the data folder: the database, the diary, works and identity, the
+newest KEEP_DAYS kept. Notes still waiting to be checked are left out, as one may yet
+be discarded; a backup that fails is logged and tried the next day.
 """
 
 import logging
@@ -36,8 +33,7 @@ class Backups:
         self._backed_up_on: date | None = None
 
     def back_up_if_due(self, conn: sqlite3.Connection, now: datetime) -> Path | None:
-        """Back up once a real day, unless there is one already, keeping the newest
-        KEEP_DAYS: the day's folder, if made now."""
+        """Back up once a real day if not done yet: the day's folder, if made now."""
         today = to_local(now).date()
         if self._backed_up_on == today:
             return None

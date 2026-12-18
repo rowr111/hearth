@@ -1,7 +1,6 @@
-"""What the resident knows, one line a thing, linked to those a step away. What is
-named, present or shares telling words with the moment matters, and passes some on
-to its links; the few that matter most go over. A letter gets nothing tied to anyone
-else, and what anyone may read, nothing tied to a person.
+"""What the resident knows, one line a thing, linked to those a step away; the few that
+matter most to the moment are handed over. A letter gets nothing tied to anyone else,
+and what anyone may read, nothing tied to a person.
 """
 
 from collections import defaultdict
@@ -53,9 +52,8 @@ _TIMELESS = datetime.min.replace(tzinfo=UTC)
 
 @dataclass(frozen=True, slots=True)
 class Thing:
-    """Something the resident knows: `text` is the line handed over, `name_word`
-    names it outright (none for letters and pins), `links` are the keys one step
-    away, and `person` whom it is tied to."""
+    """Something it knows; `name_word` names it outright, `links` are keys a step away,
+    and `person` is whom it is tied to."""
 
     key: str
     text: str
@@ -68,9 +66,8 @@ class Thing:
 
 @dataclass(frozen=True, slots=True)
 class Moment:
-    """What it is thinking or writing about, with where, to whom and at what craft.
-    `told` things are in front of it already: they pass relevance on but are not
-    handed over again. `public` is for writing anyone may see."""
+    """What it is thinking or writing about. `told` things are before it already: they
+    pass relevance on but are not handed over again; `public` is for anyone to see."""
 
     text: str = ""
     place: str | None = None
@@ -88,8 +85,7 @@ class Knowledge:
         keeper: str = DEFAULT_KEEPER,
         names: Collection[str] = (),
     ) -> None:
-        """What it knows is in `records`; `names` never count as words a thing
-        shares with the moment."""
+        """`names` never count as words a thing shares with the moment."""
         self.town = town
         self.records = records
         self.keeper = keeper

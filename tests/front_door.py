@@ -1,7 +1,5 @@
-"""What the tests in tests/frontdoor share: the front door's PHP on PHP's own test
-server (skipped without PHP: set HEARTH_PHP, or have php on the PATH), and helpers
-to ask it things, push to it as hearth does, run PHP at it, and pair and log in
-devices. The front door ready for a test is a fixture in conftest.py."""
+"""What tests/frontdoor shares: the front door on PHP's own test server (skipped
+without PHP: set HEARTH_PHP, or have php on the PATH), and ways to push and log in."""
 
 import base64
 import hashlib
@@ -95,8 +93,7 @@ def wait_for(port: int) -> None:
 
 @contextmanager
 def running_front_door(folder, secret=SECRET, src=FRONT_DOOR / "src"):
-    """The front door on PHP's test server, its settings and data in `folder` and
-    its code in `src`: its port."""
+    """The front door on PHP's test server, data in `folder` and code in `src`."""
     config = folder / "config.php"
     src = src.as_posix()
     config.write_text(
@@ -143,9 +140,8 @@ _last_push = [0]
 
 
 def push(port, path, sent, at=None, secret=SECRET, body=None):
-    """Push `sent`, packed (or the bytes `body` as they are), to `path`, signed as
-    hearth signs it at `at` (by default now, after any push before): its status
-    and answer."""
+    """Push `sent` packed (or `body` as is) to `path`, signed as hearth signs it at
+    `at` (now, by default, after any push before): its status and answer."""
     raw = body if body is not None else packed(as_json(sent).encode())
     if at is None:
         at = max(int(time.time() * 1000), _last_push[0] + 1)

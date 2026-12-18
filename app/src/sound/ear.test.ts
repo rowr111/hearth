@@ -1,6 +1,10 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { earMade, fakeEar } from "../testing/audio";
 
+// The volume until one is set; the gain is the volume squared, so its steps sound
+// even.
+const FIRST = 0.77;
+
 // The sound's module as a page loads it, reading what this browser keeps afresh.
 async function loaded() {
   vi.resetModules();
@@ -15,13 +19,13 @@ it("sends everything it plays out through one volume, at the first one until set
   // With the sound on, so it is heard.
   window.localStorage.setItem("hearth sound", "on");
   const sound = await loaded();
-  expect(sound.volumeNow()).toBe(0.6);
+  expect(sound.volumeNow()).toBe(FIRST);
   await sound.wakeEar();
   const ear = earMade();
   const [out] = ear.gains;
   expect(sound.earOut()).toBe(out);
   expect(out?.to).toBe(ear.destination);
-  expect(out?.gain.value).toBe(0.6);
+  expect(out?.gain.value).toBeCloseTo(FIRST ** 2);
 });
 
 it("sets the volume, kept in this browser, what is playing changing at once", async () => {
@@ -33,7 +37,7 @@ it("sets the volume, kept in this browser, what is playing changing at once", as
   sound.setVolume(0.25);
   expect(sound.volumeNow()).toBe(0.25);
   expect(earMade().gains[0]?.gain.setTargetAtTime).toHaveBeenCalledWith(
-    0.25,
+    0.0625,
     0,
     expect.any(Number),
   );
@@ -48,7 +52,7 @@ it("sets the volume, kept in this browser, what is playing changing at once", as
 
 it("starts at the first volume if what is kept cannot be read as one", async () => {
   window.localStorage.setItem("hearth volume", "loud");
-  expect((await loaded()).volumeNow()).toBe(0.6);
+  expect((await loaded()).volumeNow()).toBe(FIRST);
 });
 
 it("turns the sound on and off, kept in this browser, what plays going on unheard while it is off", async () => {
@@ -63,7 +67,7 @@ it("turns the sound on and off, kept in this browser, what plays going on unhear
   sound.setSound(true);
   expect(sound.soundNow()).toBe("on");
   expect(out?.gain.setTargetAtTime).toHaveBeenLastCalledWith(
-    0.6,
+    expect.closeTo(FIRST ** 2),
     0,
     expect.any(Number),
   );
@@ -87,7 +91,7 @@ it("turns the sound on and off, kept in this browser, what plays going on unhear
   );
   sound.setSound(true);
   expect(out?.gain.setTargetAtTime).toHaveBeenLastCalledWith(
-    0.3,
+    expect.closeTo(0.09),
     0,
     expect.any(Number),
   );
@@ -102,4 +106,42 @@ it("wakes at a click a page loaded with the sound on, waiting till then, and not
   expect(on.soundNow()).toBe("waiting");
   on.wakeIfOn();
   expect(on.soundNow()).toBe("on");
+});
+
+it("gives no sound where the browser will not wake it, or make it", async () => {
+  window.localStorage.setItem("hearth sound", "on");
+  fakeEar(false);
+  const refused = await loaded();
+  expect(await refused.wakeEar()).toBeNull();
+  expect(refused.soundNow()).toBe("waiting");
+  vi.stubGlobal(
+    "AudioContext",
+    class {
+      constructor() {
+        throw new Error("No sound device.");
+      }
+    },
+  );
+  const none = await loaded();
+  expect(await none.wakeEar()).toBeNull();
+  expect(none.earNow()).toBeNull();
+});
+
+it("plays through an iPhone's silent switch only while asked, where the browser can", async () => {
+  const sound = await loaded();
+  // A browser without an audio session: nothing to set.
+  sound.playThroughSilent(true);
+  const session = { type: "auto" };
+  Object.defineProperty(navigator, "audioSession", {
+    configurable: true,
+    value: session,
+  });
+  try {
+    sound.playThroughSilent(true);
+    expect(session.type).toBe("playback");
+    sound.playThroughSilent(false);
+    expect(session.type).toBe("auto");
+  } finally {
+    Reflect.deleteProperty(navigator, "audioSession");
+  }
 });

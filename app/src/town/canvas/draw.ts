@@ -1,45 +1,21 @@
-// Drawing the town on its canvas, a frame at a time: the town map, each tile in its
-// place, then the bigger things (the den, the shed, the bench) over them, and in the
-// gallery's frames the paintings hanging there, smoothed; then the
-// resident, idling at its place's spot, walking the route between places, asleep
-// with z's above it, or drawn in a seat (see shownAs); for a moment after it
-// chooses what to do next, a thought bubble
-// shows over it. While the hints show, a "?" bobs just above each thing that can be
-// clicked, until it is. Over it all go the weather and the light of the town's
-// hour. In a
-// room, the weather shows only through its windows, the hour's light reaches inside
-// more softly, and a lit lamp glows when it is low.
+// Drawing the town on its canvas, a frame at a time, as scene works out what shows:
+// the tiles, the bigger things over them and the paintings in the gallery's frames;
+// the resident, with a thought bubble for a moment after it chooses; the hints' "?"
+// marks; then the weather and the hour's light, which reach a room only through its
+// windows, softer, a lit lamp glowing there when it is low.
 //
-// Pixels are drawn at the largest whole-number scale that fits the town's place on
-// the page, inside its frame, and lets all of it, from the top of the page through
-// its needs along the top of the town (which grow and shrink with it) to the bar
-// under the town, fit in the window, with smoothing off, so they stay crisp squares.
-// The scale is counted in the screen's own pixels, so on a screen that scales the
-// page (125%, 150%) every town pixel is still the same size. The town is drawn again
-// only when something it shows has changed (the resident's frame or spot, the
-// light, the weather's next step).
-//
-// On a phone-sized screen the town is seen through a camera instead (see camera):
-// drawn at the camera's zoom, the canvas is its window onto the town, and all of
-// it, the weather and light too, is drawn shifted by where that window starts, so
-// it all moves together as the town is dragged.
+// Pixels are drawn crisp, at the largest whole-number scale (in the screen's own
+// pixels) at which the town and what goes around it fit the window, and only when
+// something shown has changed. On a phone-sized screen the town is seen through a
+// camera instead (see camera), all of it shifted by where the camera's window
+// starts, so it moves together as the town is dragged.
 
 import { Camera, NARROW, type Point, type Size, WINDOW_DOWN } from "./camera";
 import { drawGlow, drawLight, drawLitWindows, INSIDE_LIGHT } from "./light";
 import { type Pictures, SHADE_ALPHA, SHADE_COLOR } from "./pictures";
-import {
-  figureAt,
-  framesOf,
-  hintMarks,
-  inBed,
-  roomOf,
-  SLEEP_BOB_MS,
-  shownAs,
-} from "./scene";
-import type { TownMap, TownState } from "./types";
-import { block, drawFlash, drawWeather } from "./weather";
-
-type Pen = CanvasRenderingContext2D;
+import { frameContents, framesOf, roomOf, type Shown, shownAs } from "./scene";
+import type { Pen, Placed, TownMap, TownState } from "./types";
+import { block, drawFlash, drawWeather, WEATHER_STEP_MS } from "./weather";
 
 // How much room the frame takes around the town, across, in the page's pixels.
 const FRAME_ROOM = 24;
@@ -47,8 +23,6 @@ const FRAME_ROOM = 24;
 // fitted to the window, set on its stage for what grows and shrinks with it (its
 // needs along the top; see the stylesheet).
 const TOWN_PIXEL = "--town-pixel";
-// The weather moves on in steps this long, as blocky in time as it is in space.
-const WEATHER_STEP_MS = 100;
 // How long the thought bubble shows after a choice, and how far right of the
 // resident it sits, in the town's pixels (it sits a tile above it).
 export const BUBBLE_MS = 3000;
@@ -64,26 +38,13 @@ const FOOT_SHADOW = { x: 18, y: 29, wide: 11, high: 2 };
 // Where a gallery frame's canvas is in its picture, in the town's pixels: its top
 // left, and how far it is across and down (see art/objects.txt).
 const PAINTING = { left: 12, top: 14, size: 40 };
-
-// What is drawn this frame: how the resident is, the view chosen ("town", or a
-// room's place), whether something pinned is new to this browser, until when the
-// thought bubble shows (on the frames' clock), and whether the hints' "?" marks show
-// over what can be clicked (but those clicked since, by their objects' names), and
-// hold still (for a device that asks for less motion) rather than bob.
-export type Shown = {
-  state: TownState;
-  view: string;
-  news: boolean;
-  bubbleUntil: number;
-  hints: boolean;
-  clicked: ReadonlySet<string>;
-  still: boolean;
-};
+// How long a painting that failed to load waits to be asked for again, in ms.
+const PAINTING_RETRY_MS = 5000;
 
 // The view last drawn, its scale and the screen's ratio, and where the canvas starts
 // on it, in the screen's pixels (none but through the camera), so a click can be
 // found on it (see clickableAt).
-export type Drawn = {
+export type DrawnView = {
   view: TownMap;
   scale: number;
   ratio: number;
@@ -112,10 +73,16 @@ export function largestFit(
 
 export class TownDrawing {
   private readonly pen: Pen;
+  // The view drawn without the resident; what it was drawn for (the view, scale,
+  // ratio and paintings hung); and the pictures standing in for its objects then.
   private ground: HTMLCanvasElement | null = null;
   private groundKey = "";
-  // The pictures hanging in the gallery's frames, by address, loaded once.
+  private groundShown: Record<string, string> = {};
+  // The pictures hanging in the gallery's frames, by address, each loaded once (one
+  // that failed, again after a while).
   private readonly paintings = new Map<string, HTMLImageElement>();
+  // The canvas's size and the screen's ratio it was last shown at (see sizeCanvas).
+  private sizedFor = "";
   // What the last frame drawn showed, so one that would show the same is not drawn.
   private drawnKey = "";
   // Which view was drawn last, and, while the view fades from one to the other, the
@@ -124,10 +91,17 @@ export class TownDrawing {
   private fadeFrom: HTMLCanvasElement | null = null;
   private fadeUntil = 0;
   private facing = 1;
-  drawn: Drawn | null = null;
-  // The scale the town was last fitted at, and what it was fitted to (see
-  // scaleToFit).
-  private fitted = { key: "", scale: 1 };
+  drawn: DrawnView | null = null;
+  // The scale the town was last fitted at, with the view's size and the screen's
+  // ratio then (`fixed`) and where the page put the town (`page`); and whether,
+  // since, the page or what goes around the town on its stage changed size.
+  private fitted = { fixed: "", page: "", scale: 1 };
+  private pageChanged = true;
+  private stageChanged = true;
+  private readonly sizes: ResizeObserver;
+  private readonly onResize = () => {
+    this.pageChanged = true;
+  };
   // What the frame stands in, with what goes around the town above and under it:
   // the stage, on the Town page; the frame itself, anywhere else.
   private readonly stage: HTMLElement;
@@ -148,19 +122,49 @@ export class TownDrawing {
     this.pen = pen;
     this.stage = frame.closest<HTMLElement>(".stage") ?? frame;
     this.phone = window.matchMedia?.(NARROW) ?? null;
+    // What goes around the town on its stage (its needs, the line under it), and
+    // what holds it on the page.
+    const around = [...this.stage.children].filter(
+      (part) => !part.contains(frame),
+    );
+    this.sizes = new ResizeObserver((changed) => {
+      for (const { target } of changed) {
+        if (around.includes(target)) {
+          this.stageChanged = true;
+        } else {
+          this.pageChanged = true;
+        }
+      }
+    });
+    for (const part of [...around, area, area.closest("main")]) {
+      if (part) {
+        this.sizes.observe(part);
+      }
+    }
+    window.addEventListener("resize", this.onResize);
   }
 
-  // The largest whole-number scale at which the town, in its frame, fits its place
-  // on the page, and fits in the window with everything above it on the page (the
-  // header, the day and the weather) and around it on its stage (its needs along
-  // the top, which grow and shrink with it, and the line under it saying what the
-  // resident is doing); at least 1. It is counted in the screen's own pixels
-  // (`ratio` of them to each of the page's). The stage is measured at each scale
-  // tried, at its width at that scale, which makes the browser lay the page out, so
-  // it is fitted again only once the window, the page or what the stage says has
-  // changed.
+  // Stop watching the page's sizes, once the town is no longer drawn.
+  stop() {
+    this.sizes.disconnect();
+    window.removeEventListener("resize", this.onResize);
+  }
+
+  // The largest whole-number scale, at least 1, in the screen's own pixels (`ratio`
+  // of them to each of the page's), at which the town in its frame fits its place
+  // on the page and the window under everything above it (the header, the day and
+  // the weather), with what goes around it on its stage (its needs, which grow with
+  // it, and the line under it). Trying a scale makes the browser lay the page out,
+  // so it is tried again only after something changed size, and the page is
+  // measured only then.
   private scaleToFit(width: number, height: number, ratio: number): number {
     const { area, canvas, frame, stage } = this;
+    const fixed = `${width} ${height} ${ratio}`;
+    const changed = this.pageChanged || this.stageChanged;
+    if (fixed === this.fitted.fixed && !changed) {
+      return this.fitted.scale;
+    }
+    this.pageChanged = false;
     const top = stage.getBoundingClientRect().top + window.scrollY;
     // The town ends where the page's main part does, above its foot, when the page
     // is no taller than the window, as on a wide one; or else at the window's end.
@@ -171,33 +175,32 @@ export class TownDrawing {
         Number.parseFloat(getComputedStyle(main).paddingBottom)
       : window.innerHeight;
     const bottom = Math.min(window.innerHeight, ends);
-    const key = [
+    const page = [
       window.innerWidth,
       window.innerHeight,
-      ratio,
       area.clientWidth,
       top,
       bottom,
-      width,
-      height,
-      stage.textContent,
     ].join(" ");
-    if (key !== this.fitted.key) {
-      const framing = frame.offsetWidth - canvas.offsetWidth;
-      const room = {
-        across: area.clientWidth - FRAME_ROOM,
-        down: bottom - top,
-      };
-      const scale = largestFit(width, height, ratio, room, (tried) => {
-        stage.style.width = `${(width * tried) / ratio + framing}px`;
-        stage.style.setProperty(TOWN_PIXEL, `${tried / ratio}px`);
-        return stage.offsetHeight - canvas.offsetHeight;
-      });
-      stage.style.width = "";
-      stage.style.setProperty(TOWN_PIXEL, `${scale / ratio}px`);
-      this.fitted = { key, scale };
+    const { fitted } = this;
+    if (fixed === fitted.fixed && page === fitted.page && !this.stageChanged) {
+      return fitted.scale;
     }
-    return this.fitted.scale;
+    this.stageChanged = false;
+    const framing = frame.offsetWidth - canvas.offsetWidth;
+    const room = {
+      across: area.clientWidth - FRAME_ROOM,
+      down: bottom - top,
+    };
+    const scale = largestFit(width, height, ratio, room, (tried) => {
+      stage.style.width = `${(width * tried) / ratio + framing}px`;
+      stage.style.setProperty(TOWN_PIXEL, `${tried / ratio}px`);
+      return stage.offsetHeight - canvas.offsetHeight;
+    });
+    stage.style.width = "";
+    stage.style.setProperty(TOWN_PIXEL, `${scale / ratio}px`);
+    this.fitted = { fixed, page, scale };
+    return scale;
   }
 
   // The scale through the camera: its zoom, fitted to the screen, the view `wide`
@@ -221,28 +224,71 @@ export class TownDrawing {
     };
   }
 
-  // The town, or one of its rooms (`view`), without the resident, drawn once at
-  // `scale` onto a canvas of its own: tiles, then objects, another picture of an
-  // object standing in for it while something is true (`shown`, see shownAs), as the
-  // mailbox with its flag up while mail is waiting; one taller than the object stands
-  // on its bottom edge, as the gallery's bench with it sitting up on it. Each cell's
-  // tiles come worked out by the server, in the order they are drawn: its ground,
-  // then any edges over it.
+  // The town, or one of its rooms (`view`), without the resident, drawn at `scale`
+  // onto a canvas of its own (see paintGround).
   private background(
     view: TownMap,
     scale: number,
     shown: Record<string, string>,
     hung: (HTMLImageElement | null)[],
   ): HTMLCanvasElement {
-    const town = this.town;
-    const step = town.size * scale;
+    const step = this.town.size * scale;
     const ground = document.createElement("canvas");
     ground.width = view.width * step;
     ground.height = view.height * step;
     const brush = ground.getContext("2d");
-    if (brush === null) {
-      return ground;
+    if (brush) {
+      this.paintGround(brush, view, scale, shown, hung);
     }
+    return ground;
+  }
+
+  // The ground drawn again only where a picture standing in for an object changed
+  // since it was drawn (a seat's or the jukebox's next frame): cleared there, and
+  // everything drawn again over it in order, so what stands in front still does.
+  private touchUp(
+    ground: HTMLCanvasElement,
+    view: TownMap,
+    scale: number,
+    shown: Record<string, string>,
+    hung: (HTMLImageElement | null)[],
+  ) {
+    const was = this.groundShown;
+    const changed = view.objects.filter(
+      (placed) => shown[placed.name] !== was[placed.name],
+    );
+    const brush = ground.getContext("2d");
+    if (changed.length === 0 || brush === null) {
+      return;
+    }
+    brush.save();
+    brush.beginPath();
+    for (const placed of changed) {
+      for (const name of [was[placed.name], shown[placed.name]]) {
+        const at = this.placedAt(placed, name, scale);
+        if (at) {
+          brush.rect(at.x, at.y, at.width, at.height);
+        }
+      }
+    }
+    brush.clip();
+    brush.clearRect(0, 0, ground.width, ground.height);
+    this.paintGround(brush, view, scale, shown, hung);
+    brush.restore();
+  }
+
+  // The view drawn with `brush` at `scale`: tiles (each cell's worked out by the
+  // server, its ground then any edges over it), then objects, some with another
+  // picture standing in (`shown`, see shownAs), then the paintings hung.
+  private paintGround(
+    brush: Pen,
+    view: TownMap,
+    scale: number,
+    shown: Record<string, string>,
+    hung: (HTMLImageElement | null)[],
+  ) {
+    const town = this.town;
+    const step = town.size * scale;
     brush.imageSmoothingEnabled = false;
     view.cells.forEach((row, y) => {
       row.forEach((drawn, x) => {
@@ -255,19 +301,9 @@ export class TownDrawing {
       });
     });
     for (const placed of view.objects) {
-      const instead = shown[placed.name];
-      const own = town.objects[placed.name];
-      const image =
-        (instead !== undefined ? town.objects[instead] : undefined) ?? own;
-      if (image) {
-        const bottom = placed.y * town.size + (own ?? image).height;
-        brush.drawImage(
-          image,
-          placed.x * step,
-          (bottom - image.height) * scale,
-          image.width * scale,
-          image.height * scale,
-        );
+      const at = this.placedAt(placed, shown[placed.name], scale);
+      if (at) {
+        brush.drawImage(at.image, at.x, at.y, at.width, at.height);
       }
     }
     // The paintings hanging in the gallery's frames, each on its canvas: smoothed,
@@ -287,7 +323,27 @@ export class TownDrawing {
       }
     });
     brush.imageSmoothingEnabled = false;
-    return ground;
+  }
+
+  // Where `placed` is drawn at `scale`, as the picture `instead` or as itself.
+  // One taller than the object stands on its bottom edge, as the gallery's bench
+  // with the resident sitting up on it.
+  private placedAt(placed: Placed, instead: string | undefined, scale: number) {
+    const town = this.town;
+    const own = town.objects[placed.name];
+    const image =
+      (instead !== undefined ? town.objects[instead] : undefined) ?? own;
+    if (!image) {
+      return null;
+    }
+    const bottom = placed.y * town.size + (own ?? image).height;
+    return {
+      image,
+      x: placed.x * town.size * scale,
+      y: (bottom - image.height) * scale,
+      width: image.width * scale,
+      height: image.height * scale,
+    };
   }
 
   // The picture at `address`, once it has loaded; asked for the first time, it
@@ -296,10 +352,34 @@ export class TownDrawing {
     let picture = this.paintings.get(address);
     if (!picture) {
       picture = new Image();
+      // Not there yet (a painting just hung, at the front door) or a dropped
+      // request: forgotten after a while, so the next frame asks again.
+      picture.onerror = () =>
+        setTimeout(() => this.paintings.delete(address), PAINTING_RETRY_MS);
       picture.src = address;
       this.paintings.set(address, picture);
     }
     return picture.complete && picture.naturalWidth > 0 ? picture : null;
+  }
+
+  // The canvas `seen` big in the screen's pixels, shown at the page's size: `ratio`
+  // of the screen's pixels to each of its own. Set again when the ratio alone
+  // changes (a browser zoom, or a move to another monitor), as the same pixels then
+  // take another size on the page.
+  private sizeCanvas(seen: Size, ratio: number) {
+    const canvas = this.canvas;
+    const key = `${seen.width} ${seen.height} ${ratio}`;
+    if (key === this.sizedFor) {
+      return;
+    }
+    this.sizedFor = key;
+    // Setting the canvas's size clears it, so only when it changes.
+    if (canvas.width !== seen.width || canvas.height !== seen.height) {
+      canvas.width = seen.width;
+      canvas.height = seen.height;
+    }
+    canvas.style.width = `${seen.width / ratio}px`;
+    canvas.style.height = `${seen.height / ratio}px`;
   }
 
   // The resident's shadow under its feet, its frame's top left at (x, y) in the
@@ -363,13 +443,7 @@ export class TownDrawing {
     const pen = this.pen;
     const canvas = this.canvas;
     const size = town.size;
-    const rooms = town.map.rooms;
-    // The room it is in, if it is inside and the map has one for that place; and the
-    // room shown, if a room is.
-    const inRoom = (state.inside && rooms[state.inside]) || null;
     const room = roomOf(town.map, viewName);
-    // A room it is not in shows without it.
-    const away = Boolean(room) && room !== inRoom;
     const view = room ?? town.map;
     if (this.shownView !== null && viewName !== this.shownView) {
       // The view changes: the last frame of the old one is kept to fade out over
@@ -396,83 +470,47 @@ export class TownDrawing {
       const address = state.frames[i];
       return address ? this.painting(address) : null;
     });
-    const key = `${viewName} ${scale} ${ratio} ${JSON.stringify(standsIn)} ${hung
+    const key = `${viewName} ${scale} ${ratio} ${hung
       .map((picture) => picture?.src ?? "-")
       .join(" ")}`;
     if (key !== this.groundKey || this.ground === null) {
       this.ground = this.background(view, scale, standsIn, hung);
       this.groundKey = key;
+    } else {
+      this.touchUp(this.ground, view, scale, standsIn, hung);
     }
+    this.groundShown = standsIn;
     const ground = this.ground;
     // The canvas: all of the view, or, through the camera, its window onto it.
     const seen = through
       ? this.lens(ground, ratio)
       : { width: ground.width, height: ground.height };
-    if (canvas.width !== seen.width || canvas.height !== seen.height) {
-      canvas.width = seen.width;
-      canvas.height = seen.height;
-      // Shown at the page's size: `ratio` of the screen's pixels to each of its own.
-      canvas.style.width = `${seen.width / ratio}px`;
-      canvas.style.height = `${seen.height / ratio}px`;
-    }
-    // Shown the town while it is inside, it is not drawn standing out there; asleep,
-    // its z's still show over its place. Shown a room it is not in, it is not drawn.
-    const indoors = Boolean(inRoom) && !room && !state.asleep;
-    let figure = null;
-    if (!indoors && !away) {
-      const at = figureAt(town, state, room, time, Date.now(), this.facing);
-      figure = at.figure;
-      this.facing = at.facing;
-    }
-    const bob = Math.floor(time / SLEEP_BOB_MS) % 2;
-    // Instead, a face bobs over the place it is in, where its z's show while it
-    // sleeps.
-    const spot = town.map.spots[state.place];
-    const marker =
-      indoors && town.inside && spot
-        ? { x: spot[0] * size, y: (spot[1] - 2) * size - bob }
-        : null;
-    // What the camera follows: the resident, or the face over the place it is in,
-    // or, in a room it is not in, the room's middle. Where the canvas starts on the
-    // view follows from it: nowhere but through the camera.
-    const target =
-      figure !== null
-        ? { x: figure.x + size / 2, y: figure.y + size / 2 }
-        : marker !== null
-          ? { x: marker.x + size / 2, y: marker.y + size / 2 }
-          : { x: wide / 2, y: high / 2 };
+    this.sizeCanvas(seen, ratio);
+    const contents = frameContents(
+      town,
+      shown,
+      room,
+      time,
+      Date.now(),
+      this.facing,
+    );
+    this.facing = contents.facing;
+    const { figure, marker, news, hints, hintBob, bubble, focus } = contents;
+    // Where the canvas starts on the view: nowhere but through the camera.
     const offset = through
-      ? this.camera.look(time, target, { width: wide, height: high }, seen)
+      ? this.camera.look(time, focus, { width: wide, height: high }, seen)
       : { x: 0, y: 0 };
     this.drawn = { view, scale, ratio, offset };
-    // On the town, a "!" bobs over the noticeboard while something pinned is new.
-    const board = room
-      ? undefined
-      : view.objects.find((placed) => placed.name === "noticeboard");
-    const news =
-      board && town.newMark && shown.news
-        ? { x: board.x * size, y: (board.y - 1) * size - bob }
-        : null;
-    // While the hints show, a "?" over each thing that can be clicked, but those
-    // clicked since, and the noticeboard while its "!" shows.
-    const hintBob = shown.still ? 0 : bob;
-    const skip =
-      news && board ? new Set([...shown.clicked, board.name]) : shown.clicked;
-    const hints =
-      shown.hints && town.hintMark ? hintMarks(town, view, skip) : [];
-    const bubble = Boolean(
-      figure &&
-        town.thinking &&
-        !state.asleep &&
-        !inBed(town.map, state, room) &&
-        time < shown.bubbleUntil,
-    );
     const weather = state.weather;
     const weatherTime = Math.floor(time / WEATHER_STEP_MS) * WEATHER_STEP_MS;
     const moving = weather && weather.kind !== "clear";
     const fading = this.fadeFrom !== null && time < this.fadeUntil;
+    if (!fading) {
+      this.fadeFrom = null;
+    }
     const shows = [
       this.groundKey,
+      JSON.stringify(standsIn),
       figure ? `${figure.frame} ${figure.x} ${figure.y} ${figure.facing}` : "",
       marker ? `inside ${marker.y}` : "",
       news ? `new ${news.y}` : "",

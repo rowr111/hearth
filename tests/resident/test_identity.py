@@ -58,7 +58,7 @@ def test_the_lines_file_may_give_no_lines(tmp_path):
 
 
 def test_a_missing_lines_file_says_what_to_do(tmp_path):
-    with pytest.raises(IdentityError, match="lines.example.toml"):
+    with pytest.raises(IdentityError, match=r"lines.example.toml"):
         load_lines(tmp_path)
 
 
@@ -84,7 +84,7 @@ def test_the_committed_lines_example_is_valid(tmp_path):
 
 
 def test_missing_identity_says_what_to_do(tmp_path):
-    with pytest.raises(IdentityError, match="identity.example.toml"):
+    with pytest.raises(IdentityError, match=r"identity.example.toml"):
         load_resident(tmp_path)
 
 

@@ -1,11 +1,6 @@
-"""Fetching the den's books once (`hearth books fetch`), each into the data folder
-as plain text named by its key (paragraphs a blank line apart), so reading never
-touches the web: Standard Ebooks' EPUB, Aozora Bunko's XHTML (with its credits, as
-it asks), and Project Gutenberg's plain text from its mirror, as its website bans
-programs.
-
-It asks a few seconds apart and follows no link but the EPUB's and the XHTML's:
-Standard Ebooks' pages hide one that bans whoever follows it.
+"""Fetching the den's books once into the data folder as plain text, so reading
+never touches the web. It asks PAUSE seconds apart and follows no link but the
+book's own (Standard Ebooks' pages hide one that bans whoever follows it).
 """
 
 import io
@@ -26,7 +21,7 @@ from hearth.words import INVISIBLE, one_line
 PAUSE = 3.0
 # What Standard Ebooks adds to an EPUB's link to send the file.
 DOWNLOAD = "?source=download"
-# A Gutenberg ebook's plain text by number, on its mirror, not its website.
+# A Gutenberg ebook's plain text by number, on its mirror, as its website bans programs.
 GUTENBERG_TEXT = "https://gutenberg.pglaf.org/cache/epub/{number}/pg{number}.txt"
 # The lines a Project Gutenberg plain text's book lies between.
 GUTENBERG_START = re.compile(
@@ -84,8 +79,7 @@ def fetch_books(
     sleep: Callable[[float], None] = time.sleep,
     say: Callable[[str], None] = print,
 ) -> int:
-    """Fetch each of `books` not yet in `folder`, pausing between asks: how many
-    could not be fetched."""
+    """Fetch each of `books` not yet in `folder`: how many could not be fetched."""
     folder.mkdir(parents=True, exist_ok=True)
     asked = False
     failed = 0
@@ -148,8 +142,7 @@ def book_text(book: Book, get: Get) -> str:
 
 
 def epub_link(page_url: str, page: str) -> str:
-    """The EPUB a Standard Ebooks page links to for most readers (not its advanced
-    or Kobo ones); raises FetchError if none."""
+    """The plain EPUB a Standard Ebooks page links to; raises FetchError if none."""
     for found in re.finditer(r'href="(/ebooks/[a-z0-9_/-]+/downloads/[^"?#]+)"', page):
         link = found.group(1)
         if link.endswith(".epub") and not link.endswith(
@@ -206,7 +199,8 @@ def _read(epub: zipfile.ZipFile, name: str) -> bytes:
 
 
 def aozora_text(page: str) -> str:
-    """An Aozora Bunko file's text under its title and author, a line a paragraph."""
+    """An Aozora Bunko file's text under its title and author, a line a paragraph,
+    with its credits at the end, as it asks."""
     main = re.search(r'<div class="main_text">(.*)', page, re.DOTALL)
     return page_text(main.group(1) if main else page, line_break="\n\n")
 
@@ -214,10 +208,9 @@ def aozora_text(page: str) -> str:
 def gutenberg_text(
     text: str, verse: bool = False, begins: str | None = None, ends: str | None = None
 ) -> str:
-    """A Project Gutenberg plain text's book, from `begins` to `ends` if given,
-    without its credit, marks or italic underscores; each paragraph's lines joined,
-    but in `verse` and in indented blocks not wrapped to the page (WRAPPED).
-    Raises FetchError if its start, end, `begins` or `ends` is missing."""
+    """A Project Gutenberg plain text's book, from `begins` to `ends` if given, without
+    its credit or marks; paragraphs joined into lines, but verse and indented blocks
+    not wrapped to the page keep theirs. FetchError if a start or end is missing."""
     text = text.replace("\r\n", "\n")
     start = GUTENBERG_START.search(text)
     end = GUTENBERG_END.search(text, start.end()) if start else None

@@ -1,9 +1,6 @@
-"""The Friends page, the owner's alone: everyone with an invite, with how well the
-resident knows them, a search by name, and a way to revoke an invite for good. That
-asks once more, as it cannot be undone and takes down everything to and from the
-friend; a revoked friend is listed apart, and keeps their name. At the front door
-alone, it also makes invites and new links, and pairs the owner's device, as hearth
-takes the owner's forms there only from a paired device.
+"""The Friends page, the owner's alone: everyone with an invite, how well the resident
+knows them, and revoking an invite for good, which takes down everything to and from
+them. Invites, new links and pairing the owner's device are at the front door alone.
 """
 
 import sqlite3
@@ -42,9 +39,8 @@ from hearth.words import fold
 
 
 def friends(context: PageContext, search: str = "", revoking: str = "") -> Data:
-    """The Friends page's data: everyone whose name has `search` in it (everyone,
-    without it); and the question whether to revoke the invite of the friend whose
-    id is `revoking`, if their invite is not revoked yet."""
+    """The Friends page's data: those whose name has `search` in it, and whether to
+    revoke `revoking`'s invite, if it still stands."""
     return page_data(context, _friends, search, revoking)
 
 
@@ -108,9 +104,7 @@ def _friends(page: Page, search: str, revoking: str) -> Data:
 
 
 def _invite(context: PageContext) -> Data:
-    """What the page needs to make an invite at the front door (the username's
-    limits among it, as hearth takes them), and a new link for a friend, and to show
-    the link once it is made."""
+    """What the page needs to make an invite or a new link at the front door."""
     words = context.words
     return {
         "heading": words.say("friends.invite_title"),
@@ -151,8 +145,7 @@ def _friend(
     friendship: Friendship | None,
     search: str,
 ) -> Data:
-    """A friend with an invite, how well the resident knows them (see
-    friendship_said), and the way to revoke it (keeping the `search`)."""
+    """A friend with an invite, and the link to revoke it, keeping the `search`."""
     words = context.words
     return {
         "id": person.id,
@@ -190,8 +183,7 @@ def _revoked(
 def _about(
     words: Words, clock: Clock, person: Person, tally: Tally | None
 ) -> list[object]:
-    """When a friend came, how many notes they have written and the latest, and
-    when their invite was revoked, if it was: real times, in a sentence in parts."""
+    """When a friend came, their notes, and when revoked, if so: a sentence in parts."""
     said = [
         words.parts(
             "friends.came", when={"time": real_moment_of(words, clock, person.came_at)}
@@ -209,8 +201,7 @@ def _about(
 
 
 def _joined(separator: str, sentences: list[list[object]]) -> list[object]:
-    """Sentences in parts, one after another with `separator` between them, its text
-    joining the text around it, as in a sentence (see Words.parts)."""
+    """Sentences in parts joined by `separator`, runs of text merged."""
     pieces: list[object] = []
     for number, sentence in enumerate(sentences):
         pieces += ([separator] if number else []) + sentence
@@ -218,8 +209,7 @@ def _joined(separator: str, sentences: list[list[object]]) -> list[object]:
 
 
 def _confirm(context: PageContext, person: Person) -> Data:
-    """The question whether to revoke a friend's invite, with a way to do it and a
-    way to keep it."""
+    """The question whether to revoke a friend's invite."""
     words, friend = context.words, person.username
     return {
         "person": person.id,
@@ -233,8 +223,7 @@ def _confirm(context: PageContext, person: Person) -> Data:
 
 
 def _revoking(person: Person, search: str = "") -> str:
-    """The page's address asking whether to revoke a friend's invite, keeping the
-    `search` it was asked from, if any."""
+    """The address asking whether to revoke `person`'s invite, keeping `search`."""
     asked = {"q": search, "revoke": person.id} if search else {"revoke": person.id}
     return f"{FRIENDS}?{urlencode(asked)}"
 
@@ -263,10 +252,8 @@ def revoke(
 def invite(
     context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
 ) -> Data:
-    """Invite someone new by `username`, checked as every username is, with the
-    resident's and the owner's names in any language taken; and say so, with who
-    they are, for the front door to make their link. Raises Refused, saying why, for
-    a username that cannot be."""
+    """Invite someone new for the front door to make their link; the resident's and the
+    owner's names are taken in every language. Raises Refused for a bad username."""
     people = People(conn, taken=context.resident.names_taken())
     try:
         person = people.add(fields.get("username", ""), context.clock.now())
@@ -279,10 +266,9 @@ def invite(
 def new_link(
     context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
 ) -> Data:
-    """Say that a friend who lost their link (`person`), whose invite stands, is to
-    have a new one, for the front door to make, stopping the one before; and, if
-    `devices` is "log_out" (the link may be in other hands), that every device the
-    old ones logged in is logged out too. Raises Refused if there is no such friend."""
+    """A new link for `person` for the front door to make, stopping the old one; with
+    `devices` "log_out" (the old link may be in other hands), their devices are logged
+    out too. Raises Refused if there is no such friend."""
     person = People(conn).friend(fields.get("person", ""))
     if person is None:
         raise refusal(context.words, HTTPStatus.NOT_FOUND, "no_friend")

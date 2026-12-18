@@ -21,7 +21,7 @@ import type {
   WriteCard,
 } from "../data/shared";
 import { searchOf, withParam } from "../paths";
-import { Fold, FormOutcome, Items, SaidText, Status, When } from "./shown";
+import { Fold, FormOutcome, List, SaidText, Status, When } from "./shown";
 
 // The forms on a page of letters: the one to leave a note (null), and the one to
 // write back in each conversation (its id), with what is typed in each so far.
@@ -116,20 +116,19 @@ function ConversationItems({
   nothing?: string;
 } & Extras) {
   return (
-    <ul className="conversations">
-      <Items
-        items={conversations}
-        nothing={nothing}
-        each={(conversation) => (
-          <ConversationItem
-            key={conversation.id}
-            conversation={conversation}
-            hide={hide}
-            forms={forms}
-          />
-        )}
-      />
-    </ul>
+    <List
+      items={conversations}
+      nothing={nothing}
+      className="conversations"
+      each={(conversation) => (
+        <ConversationItem
+          key={conversation.id}
+          conversation={conversation}
+          hide={hide}
+          forms={forms}
+        />
+      )}
+    />
   );
 }
 

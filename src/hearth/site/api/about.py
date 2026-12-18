@@ -1,6 +1,4 @@
-"""The About page: what anyone watching may want to know, as questions and answers,
-from who the resident is to what is kept about them; that last links to how logging
-in works only at the front door, the one place that page is."""
+"""The About page: what anyone watching may want to know, as questions and answers."""
 
 from hearth.site.api.shared.page import Data, updated
 from hearth.site.context import PageContext
@@ -16,9 +14,8 @@ QUESTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("time", ("answer",)),
     ("kept", ("answer",)),
 )
-# The paragraph saying it looks things up on the web, said only where it can; the
-# question on the town's time, which says where its weather is from too; and the
-# one that points friends to how logging in works.
+# The paragraph on looking things up (only where it can), the question on the town's
+# time (with its weather), and the one pointing friends to how logging in works.
 SEARCH = "search"
 TIME = "time"
 KEPT = "kept"
@@ -27,8 +24,7 @@ DAY_MINUTES = 24 * 60
 
 
 def about(context: PageContext) -> Data:
-    """The About page: each question with its answer's paragraphs, in parts, and
-    for the one on what is kept, the sentence on how logging in works."""
+    """The About page's questions, each with its answer's paragraphs in parts."""
     words = context.words
     places = _places(context)
     return {
@@ -55,9 +51,7 @@ def how(context: PageContext) -> list[object]:
 
 
 def _places(context: PageContext) -> dict[str, object]:
-    """What the answers' named places are filled with: the resident's names, a
-    link to who it is now, a friend's daily limits, the day's length and the
-    weather's place."""
+    """What fills the answers' named places."""
     words, names, friends = context.words, context.names, context.friends
     who_it_is = {"href": WHO_IT_IS, "text": words.say("menu.self", name=names.name)}
     return {
@@ -89,16 +83,14 @@ def _paragraphs(
 
 
 def _weather(context: PageContext) -> tuple[str, ...]:
-    """The time question's paragraph on the weather: where it is from, if the owner
-    has named the place; that it is real, if not; or none, without weather."""
+    """The time question's weather paragraph, if the town has weather."""
     if not context.weather:
         return ()
     return ("weather",) if context.weather_place else ("real_weather",)
 
 
 def _day(context: PageContext) -> str:
-    """How long a town day takes here in real time, at its pace now, to the nearest
-    minute."""
+    """How long a town day takes in real time at its pace now, to the nearest minute."""
     words = context.words
     hours, minutes = divmod(max(1, round(DAY_MINUTES / context.clock.pace)), 60)
     if not minutes:

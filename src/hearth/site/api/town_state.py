@@ -20,9 +20,8 @@ from hearth.town.world import Town
 
 
 def town_state(context: PageContext) -> dict[str, Any]:
-    """The resident's state as the Town page draws it, the same in every language and
-    view: while it walks, `place` is where it set out from and `inside` None; `hour`
-    has its fraction; `thought` is its latest choice; `jukebox`, the bench's tune."""
+    """The Town page's state, the same in every language and view; while it walks,
+    `place` is where it set out from and `inside` is None."""
     now = context.clock.now()
     with read_only(context) as conn:
         world_state, _ = load_state(conn, context.town)

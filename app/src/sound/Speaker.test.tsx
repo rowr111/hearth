@@ -1,10 +1,27 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
-import { volumeNow } from "./ear";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { type FakeEar, freshEar } from "../testing/audio";
+import { setSound, soundNow, volumeNow } from "./ear";
 import { Speaker } from "./Speaker";
 import { stopTune } from "./tunes";
 
 vi.mock("./tunes");
+
+let ear: FakeEar;
+
+beforeEach(async () => {
+  ear = await freshEar();
+});
+
+afterEach(() => {
+  setSound(false);
+});
+
+// The sound on, but waiting for a click before the browser lets it play.
+function waiting() {
+  setSound(true);
+  ear.state = "suspended";
+}
 
 const WORDS = {
   label: "Sound",
@@ -20,15 +37,38 @@ it("turns the sound on and off, and remembers the choice", () => {
   expect(speaker.getAttribute("aria-pressed")).toBe("false");
   expect(speaker.title).toBe("Sound off");
   fireEvent.click(speaker);
-  // On, but not heard yet (jsdom has no sound): dimmed, saying so.
   expect(speaker.getAttribute("aria-pressed")).toBe("true");
-  expect(speaker.title).toBe("Click anywhere to hear the sounds");
-  expect(speaker.className).toBe("sound-toggle waiting");
+  expect(speaker.title).toBe("Sound on");
   expect(window.localStorage.getItem("hearth sound")).toBe("on");
   fireEvent.click(speaker);
   expect(speaker.getAttribute("aria-pressed")).toBe("false");
-  expect(speaker.className).toBe("sound-toggle");
   expect(window.localStorage.getItem("hearth sound")).toBe("off");
+});
+
+it("shows it waits, dimmed, and wakes it when pressed, never turning it off", () => {
+  waiting();
+  render(<Speaker words={WORDS} />);
+  const speaker = screen.getByRole("button", { name: "Sound" });
+  expect(speaker.title).toBe("Click anywhere to hear the sounds");
+  expect(speaker.className).toBe("sound-toggle waiting");
+  // Its own press is left to it, not woken first.
+  fireEvent.pointerDown(speaker);
+  expect(soundNow()).toBe("waiting");
+  fireEvent.click(speaker);
+  expect(speaker.getAttribute("aria-pressed")).toBe("true");
+  expect(speaker.title).toBe("Sound on");
+  expect(speaker.className).toBe("sound-toggle");
+  expect(window.localStorage.getItem("hearth sound")).toBe("on");
+});
+
+it("wakes the sound at a click or a key anywhere", () => {
+  render(<Speaker words={WORDS} />);
+  waiting();
+  fireEvent.click(document.body);
+  expect(soundNow()).toBe("on");
+  waiting();
+  fireEvent.keyDown(document.body, { key: "a" });
+  expect(soundNow()).toBe("on");
 });
 
 it("never stops a tune playing as the sound is turned on or off (off, it goes on unheard)", () => {

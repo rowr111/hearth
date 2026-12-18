@@ -1,6 +1,4 @@
-"""Gifts in the loop: the day's ideas and gifts, once a real day, for the owner and
-each friend watching; taking one from the hollow, keeping it or turning it down, and
-eating food."""
+"""Gifts in the loop: each real day's ideas and offers, and what it does with one."""
 
 import logging
 from datetime import timedelta
@@ -21,8 +19,7 @@ PUT_BACK = "put back what you found"
 
 
 class Offerer:
-    """Offers the same three gifts every day, keeping what it was told to avoid and
-    the ideas it was given."""
+    """Offers the same three gifts every day, keeping each `avoid` and `ideas` given."""
 
     def __init__(self):
         self.avoided = []
@@ -35,9 +32,8 @@ class Offerer:
 
 
 class IdeaMaker:
-    """Thinks up the day's ideas on each of `themes` in turn (None: none), or as
-    many as the big model does with `many`, keeping each day asked about and the
-    days of the ideas it was told of."""
+    """Thinks up a day's ideas on each of `themes` in turn (None: none), or as many as
+    the big model does with `many`, keeping each day asked and its `lately` days."""
 
     def __init__(self, *themes, many=False):
         self.themes = list(themes)
@@ -61,9 +57,8 @@ def unordered(day_s):
     )
 
 
-def hollow_loop(conn, mind, clock=None, place="stream", watching=None, idea_maker=None):
-    """A loop at `place` whose day's gifts are the three above, with `watching` at
-    the front door and the day's ideas from `idea_maker`."""
+def hollow_loop(conn, mind, clock=None, place="stream", watching=None, **more):
+    """A loop at `place` offering the three gifts above, with `watching` at the door."""
     clock = clock if clock is not None else ManualClock(AFTERNOON)
     finds = Finds(conn, [])
     offerings = Offerings(conn)
@@ -74,16 +69,15 @@ def hollow_loop(conn, mind, clock=None, place="stream", watching=None, idea_make
         finds=finds,
         offerings=offerings,
         offerer=Offerer(),
-        idea_maker=idea_maker,
         watching=lambda: frozenset(watching or ()),
+        **more,
     )
     loop.world.state.location = place
     return loop, clock, finds, offerings
 
 
 def leave(loop, finds, name, by=KEEPER):
-    """Leave one of the owner's gifts today, by name, in the hollow, today's offered
-    first if they are not yet, without the loop choosing anything."""
+    """Leave the owner's gift `name` in the hollow, offering today's first if needed."""
     loop.gifting.offer_today(loop.life.clock.now())
     [offering] = [o for o in loop.gifting.offerings.latest(KEEPER) if o.name == name]
     return finds.leave_gift(offering, by, AFTERNOON - timedelta(minutes=30))

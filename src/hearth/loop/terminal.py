@@ -17,16 +17,13 @@ log = logging.getLogger(__name__)
 
 class Terminal:
     def __init__(self, life: Life, looker: Looker, lookups: Lookups) -> None:
-        """`looker` looks things up on the web, and `lookups` keeps what it found."""
         self.life = life
         self.looker = looker
         self.lookups = lookups
 
     def look_up(self, at: datetime, place: str) -> None:
-        """Look one thing up: what it found goes in the feed, with its sites, and in
-        memory, linked to its question if any. Thinking better of it (not for an
-        all-ages town) puts only that in the feed. Either way the sitting counts
-        toward the day's."""
+        """Look one thing up; what it found goes in the feed and memory, or only that it
+        thought better of it. Either way the sitting counts toward the day's."""
         memory, threads = self.life.memory, self.life.threads
         topic = self.lookups.next_topic(at, threads, self.life.interests)
         if topic is None:

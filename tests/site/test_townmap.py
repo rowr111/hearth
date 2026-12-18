@@ -201,7 +201,7 @@ EDGED_ART = replace(
         "grass": GRID,
         "grass 2": GRID,
         "path": GRID,
-        **{name: GRID for name in edge_pieces("path")},
+        **dict.fromkeys(edge_pieces("path"), GRID),
     },
 )
 
@@ -460,7 +460,7 @@ def test_a_broken_room_is_refused(change, problem):
 
 def test_a_problem_in_a_room_says_which_room():
     no_nap = broken_rooms(lambda d: d["rooms"]["den"]["spots"].pop("nap"))
-    with pytest.raises(MapError, match="^In the room for 'den': the spots must be"):
+    with pytest.raises(MapError, match=r"^In the room for 'den': the spots must be"):
         parse_rooms(no_nap, ART, ROOM_TOWN)
 
 

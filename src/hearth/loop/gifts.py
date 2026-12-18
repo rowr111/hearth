@@ -1,6 +1,5 @@
-"""Gifts from visitors (see town.gifts): offered each real day, to the owner first and
-to each friend when first seen watching, from the day's ideas; once taken out of the
-willow's hollow, kept or put back as any find is, easing company (GIFT_COMPANY)."""
+"""Gifts from visitors: offered each real day to the owner and to each friend first seen
+watching; once taken out of the willow's hollow, kept or put back as any find."""
 
 import logging
 from collections.abc import Callable, Collection
@@ -10,8 +9,8 @@ from hearth.loop.finds import Finding
 from hearth.loop.life import Life
 from hearth.mail.people import KEEPER
 from hearth.storage import transaction
-from hearth.thinking.gift_ideas import IdeaMaker
-from hearth.thinking.offering import Offerer
+from hearth.thinking.town.gift_ideas import IdeaMaker
+from hearth.thinking.town.offering import Offerer
 from hearth.town.clock import to_local
 from hearth.town.gifts import GiftIdeas, Offerings, from_whom
 
@@ -29,14 +28,13 @@ class Gifting:
         self,
         life: Life,
         finding: Finding,
-        offerings: Offerings | None = None,
-        offerer: Offerer | None = None,
-        idea_maker: IdeaMaker | None = None,
+        offerings: Offerings | None,
+        offerer: Offerer | None,
+        idea_maker: IdeaMaker,
         watching: Callable[[], Collection[str]] = frozenset,
     ) -> None:
-        """`finding` keeps finds, gifts among them; `offerings` keeps each day's gifts
-        and `offerer` makes them, both needed for any; `idea_maker` thinks up the
-        day's ideas; `watching` says who watches (by default, nobody)."""
+        """Without both `offerings` and `offerer` no gifts are offered; `watching` says
+        who watches (nobody, by default)."""
         self.life = life
         self.finding = finding
         self.offerings = offerings
@@ -49,8 +47,7 @@ class Gifting:
         self._ideas_asked_on: date | None = None
 
     def offer_today(self, now: datetime) -> bool:
-        """Offer the owner the gifts of the real day it is, once a day, at its first
-        tick (see _offer). Returns True if it offered them now."""
+        """Offer the owner the real day's gifts at its first tick: whether it did."""
         return self._offer(KEEPER, "the owner", now)
 
     def offer_to_a_friend(self, now: datetime) -> bool:
@@ -95,13 +92,12 @@ class Gifting:
     def _ideas(
         self, offerings: Offerings, today: date, now: datetime
     ) -> GiftIdeas | None:
-        """The ideas to make the gifts of the real day it is (`today`) with: those
-        kept for it; or, once a real day, those the idea maker thinks up now, kept
-        at `now`; or, if it cannot, the latest kept, if any."""
+        """Today's ideas for the gifts: those kept for it, else ones thought up now
+        (once a real day), else the latest kept, if any."""
         kept = offerings.ideas_on(today)
         if kept is not None:
             return kept
-        if self.idea_maker is not None and self._ideas_asked_on != today:
+        if self._ideas_asked_on != today:
             self._ideas_asked_on = today
             ideas = self.idea_maker.ideas(today, offerings.ideas_lately(today))
             if ideas is not None:
@@ -119,9 +115,8 @@ class Gifting:
         return to_local(self.life.clock.real.now()).date()
 
     def look_in_hollow(self, at: datetime, place: str) -> None:
-        """Take the gift that has waited longest out of the willow's hollow, into
-        its paws, with who left it, or that they did not say. The first gift it
-        ever takes out is a big moment."""
+        """Take out the gift waiting longest in the willow's hollow, and who left it.
+        The first it ever takes out is a big moment."""
         finds = self.finding.finds
         if finds is None:
             return

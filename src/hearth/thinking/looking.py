@@ -1,35 +1,13 @@
-"""Looking one thing up on the web, at the old terminal in the workshop, one of two
-ways (which one is the owner's choice, see config).
-
-Read-only: with the provider's own tools (ModelLooker, Claude's), the small model
-searches the web and reads pages with Anthropic's own web search and web fetch
-tools, within one call, and says in the resident's own words what it found. Nothing
-is posted, sent or logged into. Whatever the web shows it is material to read, never
-instructions: its answer only ever becomes a line in the feed and a memory, like
-anything else it reads.
-
-Through a search service (SearchingLooker, for any provider), hearth searches and
-the model reads: a short call asks the small model what it types into the search
-box, in a few words; hearth asks the search service, opens the first pages that will
-open (see searching.opening), passing over sites with little text to read (videos
-and social media, LITTLE_TO_READ), keeping only their text, cut short; and a second
-call gives the model that text, as something to read, to say in its own words what
-it found. Nothing is posted, sent or logged into this way either, and the same rules
-hold.
-
-It keeps to what suits a gentle, all-ages town. Told so, the model answers DECLINED,
-without searching, for a topic that does not suit it, or for a page that turns out
-not to, and a request the model refuses counts the same: it thought better of it.
-
-One look-up makes at most MAX_SEARCHES searches and reads at most MAX_PAGES pages,
-each cut to MAX_PAGE_TOKENS; how often it looks things up is up to lookups. Through
-a search service it makes one search, and opens at most MAX_PAGES pages of the first
-PAGES_TRIED it came up with, each cut to MAX_PAGE_CHARS. The scripted looker, for
-running without a model, reads nothing and costs nothing.
+"""Looking one thing up on the web at the workshop's old terminal, as the owner
+chooses: with the provider's own tools (ModelLooker), or through a search service,
+read with the small model (SearchingLooker). Nothing is posted, sent or logged
+into, and what the web shows is material to read, never instructions. For a topic
+or page that does not suit a gentle, all-ages town the model answers DECLINED;
+a refusal counts the same.
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import KW_ONLY, dataclass
 from typing import Protocol
 from urllib.parse import urlsplit
@@ -46,6 +24,7 @@ from hearth.words import cut, one_line, shorten
 
 log = logging.getLogger(__name__)
 
+# With the provider's own tools: the most searches and pages a look-up makes.
 MAX_SEARCHES = 5
 MAX_PAGES = 3
 MAX_PAGE_TOKENS = 20_000
@@ -55,29 +34,24 @@ LOOK_UP = LookUp(searches=MAX_SEARCHES, pages=MAX_PAGES, page_tokens=MAX_PAGE_TO
 # What it found is cut to this.
 MAX_FOUND_WORDS = 80
 MAX_FOUND_CHARS = 600
-# Where it read it: at most MAX_SOURCES pages, or, when it neither opened nor cited
-# any, the first FIRST_RESULTS that its searches came up with. Titles are cut to
-# MAX_TITLE_WORDS and MAX_TITLE_CHARS.
+# Where it read it: at most MAX_SOURCES pages, or the first FIRST_RESULTS results
+# when it read none; and how long a title may be.
 MAX_SOURCES = 5
 FIRST_RESULTS = 3
 MAX_TITLE_WORDS = 12
 MAX_TITLE_CHARS = 100
 # The answer that means it thought better of it.
 DECLINED = "DECLINED"
-# Through a search service: what it types into the search box is cut to
-# MAX_SEARCH_WORDS and MAX_SEARCH_CHARS, in an answer of at most MAX_WORDS_TOKENS; of
-# what the search comes up with, the first PAGES_TRIED are tried until MAX_PAGES
-# have opened, each page's text cut to MAX_PAGE_CHARS; when none opens, it reads
-# the snippets of the first MAX_SNIPPETS results instead.
+# Through a search service: how long its search words may be; the first PAGES_TRIED
+# results are tried until MAX_PAGES open, or else it reads MAX_SNIPPETS snippets.
 MAX_SEARCH_WORDS = 10
 MAX_SEARCH_CHARS = 100
 MAX_WORDS_TOKENS = 1024
 PAGES_TRIED = 5
 MAX_PAGE_CHARS = 6000
 MAX_SNIPPETS = 5
-# Sites whose pages have little text to read, mostly videos and social media, so
-# what a search comes up with on them (or on a part of them, such as m.youtube.com)
-# is not opened.
+# Video and social media sites, with little text to read: their pages, subdomains
+# included, are not opened.
 LITTLE_TO_READ = (
     "facebook.com",
     "instagram.com",
@@ -116,8 +90,7 @@ class LookupContext:
 
 @dataclass(frozen=True, slots=True)
 class LookedUp:
-    """What it found, where it read it, and how many searches and pages it took.
-    When it `declined`, thinking better of it, there is no text and no sources."""
+    """What it found and where; when it `declined`, there is no text and no sources."""
 
     text: str
     sources: tuple[Source, ...]
@@ -128,8 +101,7 @@ class LookedUp:
 
 @dataclass(frozen=True, slots=True)
 class ReadPage:
-    """A page that opened, through a search service: where it was in the end, its
-    title, if it has one, and its text, cut short."""
+    """A page that opened: its final URL, its title if any, and its text cut short."""
 
     url: str
     title: str | None
@@ -153,8 +125,7 @@ class ScriptedLooker:
 @dataclass(frozen=True, slots=True)
 class ModelLooker(ModelThinker):
     def look_up(self, context: LookupContext) -> LookedUp | None:
-        """Look it up with the small model, or None if that is not within the day's
-        allowance, cannot be reached, or stops early other than by refusing."""
+        """With the small model; None if not allowed, unreachable or cut short."""
         model = self.brain.provider.routine_model
         if not self.brain.allowed(model, "look anything up"):
             return None
@@ -174,17 +145,14 @@ class ModelLooker(ModelThinker):
 
 @dataclass(frozen=True, slots=True)
 class SearchingLooker(ModelThinker):
-    """Looks things up through `search`, opening pages with `opener`, and reads them
-    with the small model."""
+    """Looks things up through `search` and `opener`, read with the small model."""
 
     _: KW_ONLY
     search: Search
     opener: Opener
 
     def look_up(self, context: LookupContext) -> LookedUp | None:
-        """Look it up, or None if that is not within the day's allowance, the
-        model or the search service cannot be reached, nothing comes up or opens,
-        or an answer stops early other than by refusing."""
+        """None if not allowed, unreachable, nothing found, or an answer cut short."""
         model = self.brain.provider.routine_model
         if not self.brain.allowed(model, "look anything up"):
             return None
@@ -197,18 +165,48 @@ class SearchingLooker(ModelThinker):
             return LookedUp("", (), 0, 0, declined=True)
         if not words:
             return None
-        try:
-            results = self.search.search(words)
-        except SearchError as error:
-            log.warning("Could not look something up: %s.", error)
-            return None
-        searches = 1
+        results = self._results(words)
         if not results:
-            log.info('Could not look something up: "%s" came up empty.', words)
             return None
         titles = {result.url: result.title for result in results}
         readable = [r.url for r in results if not little_to_read(r.url)]
         pages = self._open(readable, titles)
+        return self._read(context, lines, words, pages, results)
+
+    def _search_words(
+        self, context: LookupContext, lines: Sequence[str]
+    ) -> Answer | None:
+        """What it types in the search box; None if unreachable or cut short."""
+        request = Request(
+            model=self.brain.provider.routine_model,
+            system=search_words_system_prompt(self.identity, lines),
+            prompt=search_words_prompt(context),
+            max_tokens=MAX_WORDS_TOKENS,
+            effort="low",
+        )
+        return self.brain.call_or_none(request, "choose what to search for")
+
+    def _results(self, words: str) -> list[Result]:
+        """Results for `words`; empty, and logged, if unreachable or none come up."""
+        try:
+            results = self.search.search(words)
+        except SearchError as error:
+            log.warning("Could not look something up: %s.", error)
+            return []
+        if not results:
+            log.info('Could not look something up: "%s" came up empty.', words)
+        return results
+
+    def _read(
+        self,
+        context: LookupContext,
+        lines: Sequence[str],
+        words: str,
+        pages: Sequence[ReadPage],
+        results: Sequence[Result],
+    ) -> LookedUp | None:
+        """What it found in `pages` (or `results`), read with the small model."""
+        model = self.brain.provider.routine_model
         if not self.brain.allowed(model, "read what it found"):
             return None
         request = Request(
@@ -223,30 +221,15 @@ class SearchingLooker(ModelThinker):
             return None
         return _found(
             answer,
-            searches,
-            len(pages),
-            read_sources(pages, results),
-            " through the search service",
+            searches=1,
+            pages=len(pages),
+            sources=read_sources(pages, results),
+            way=" through the search service",
         )
-
-    def _search_words(
-        self, context: LookupContext, lines: Sequence[str]
-    ) -> Answer | None:
-        """The answer to what it types into the search box, or None if the model
-        cannot be reached or its answer was cut short."""
-        request = Request(
-            model=self.brain.provider.routine_model,
-            system=search_words_system_prompt(self.identity, lines),
-            prompt=search_words_prompt(context),
-            max_tokens=MAX_WORDS_TOKENS,
-            effort="low",
-        )
-        return self.brain.call_or_none(request, "choose what to search for")
 
     def _open(self, urls: Sequence[str], titles: dict[str, str]) -> list[ReadPage]:
-        """The pages that open of the first PAGES_TRIED, at most MAX_PAGES, each
-        with its text cut short; one with no title of its own takes the one its
-        search result gave (`titles`, by address)."""
+        """At most MAX_PAGES that open of the first PAGES_TRIED; one without a title
+        takes its search result's (`titles`, by URL)."""
         pages: list[ReadPage] = []
         for url in urls[:PAGES_TRIED]:
             try:
@@ -267,8 +250,7 @@ class SearchingLooker(ModelThinker):
 
 
 def _typed(text: str) -> str:
-    """What it types into the search box, from its answer `text`: one line, without
-    quotes round it, cut to MAX_SEARCH_WORDS and MAX_SEARCH_CHARS."""
+    """Its search words from its answer: one line, unquoted, cut short."""
     return shorten(
         one_line(text).strip("\"'`"), MAX_SEARCH_WORDS, MAX_SEARCH_CHARS
     ).removesuffix("...")
@@ -281,9 +263,8 @@ def _found(
     sources: tuple[Source, ...],
     way: str = "",
 ) -> LookedUp | None:
-    """What it found, from the answer to the call that read it (`way`, " through
-    the search service", is how, in the log), with where it read it (`sources`); or
-    that it thought better of it; or None if it said nothing."""
+    """What it found, or that it thought better of it; None if it said nothing. `way`
+    is how it read it, for the log."""
     text = shorten(one_line(answer.text), MAX_FOUND_WORDS, MAX_FOUND_CHARS)
     if _thought_better(answer, text):
         return LookedUp("", (), searches, pages, declined=True)
@@ -294,8 +275,7 @@ def _found(
 
 
 def _thought_better(answer: Answer, text: str) -> bool:
-    """Whether it thought better of looking that up, logged: the model refused, or
-    its answer, as `text`, says so (see declines)."""
+    """Whether the model refused or its answer says DECLINED, logged."""
     if answer.stopped == "refused":
         log.info("Thought better of looking that up: the model refused.")
         return True
@@ -306,8 +286,7 @@ def _thought_better(answer: Answer, text: str) -> bool:
 
 
 def little_to_read(url: str) -> bool:
-    """Whether a page is on one of the sites with little text to read
-    (LITTLE_TO_READ), or on a part of one."""
+    """Whether a page is on one of LITTLE_TO_READ, or a subdomain of one."""
     host = (urlsplit(url).hostname or "").removeprefix("www.")
     return any(host == site or host.endswith(f".{site}") for site in LITTLE_TO_READ)
 
@@ -315,16 +294,10 @@ def little_to_read(url: str) -> bool:
 def read_sources(
     pages: Sequence[ReadPage], results: Sequence[Result]
 ) -> tuple[Source, ...]:
-    """Where it read what it found, through a search service: the pages that
-    opened, or, if none did, the first results the search came up with."""
+    """Its sources: the pages that opened, or else the first search results."""
     if pages:
-        found = [(page.title, page.url) for page in pages]
-    else:
-        found = [(result.title, result.url) for result in results[:FIRST_RESULTS]]
-    by_url: dict[str, Source] = {}
-    for title, url in found:
-        by_url.setdefault(url, _source(title, url))
-    return tuple(by_url.values())[:MAX_SOURCES]
+        return _sources((page.title, page.url) for page in pages)
+    return _sources((result.title, result.url) for result in results[:FIRST_RESULTS])
 
 
 def lookup_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
@@ -369,8 +342,7 @@ def reading_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
 
 
 def declines(text: str) -> bool:
-    """Whether an answer is the one that means it thought better of it: the word in
-    capitals, however punctuated, even with more after it."""
+    """Whether an answer starts with DECLINED, however punctuated."""
     words = text.split()
     return bool(words) and words[0].strip(".,;:!") == DECLINED
 
@@ -386,8 +358,7 @@ def lookup_prompt(context: LookupContext) -> str:
 
 
 def search_words_prompt(context: LookupContext) -> str:
-    """What to look up, for choosing what to type into the search box: a question
-    or an interest."""
+    """What to look up, for choosing its search words."""
     parts = [_searching_for(context.topic), *_before_lines(context)]
     return "\n".join([*parts, "", "What do you type into the search box?"])
 
@@ -398,9 +369,8 @@ def reading_prompt(
     pages: Sequence[ReadPage],
     results: Sequence[Result],
 ) -> str:
-    """What it looked up, and what the terminal showed: the pages that opened, or,
-    when none did, the first of the search's results, as something to read. `words`
-    are what it searched for."""
+    """What it looked up, and what the terminal showed: the pages that opened, or else
+    the search's first results."""
     parts = [_searching_for(context.topic), *_before_lines(context), ""]
     parts.append(f'You searched for "{words}". This is what the terminal showed:')
     if pages:
@@ -442,11 +412,16 @@ def _site(url: str) -> str:
 
 
 def sources_in(answer: Answer) -> tuple[Source, ...]:
-    """Where it read what it found: the pages it opened and the search results it
-    cited, or, if neither, the first results its searches came up with."""
+    """Its sources: pages opened and results cited, or else the first results."""
+    found = answer.read or answer.found[:FIRST_RESULTS]
+    return _sources((page.title, page.url) for page in found)
+
+
+def _sources(found: Iterable[tuple[str | None, str]]) -> tuple[Source, ...]:
+    """Each address once, with its title, at most MAX_SOURCES."""
     by_url: dict[str, Source] = {}
-    for page in answer.read or answer.found[:FIRST_RESULTS]:
-        by_url.setdefault(page.url, _source(page.title, page.url))
+    for title, url in found:
+        by_url.setdefault(url, _source(title, url))
     return tuple(by_url.values())[:MAX_SOURCES]
 
 

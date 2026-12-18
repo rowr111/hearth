@@ -9,7 +9,7 @@ from hearth.loop.life import Life
 from hearth.making.cabinet import IN_CABINET, Cabinet, Folder, Kept
 from hearth.making.works import WorkError, Works
 from hearth.storage import transaction
-from hearth.thinking.tidying import (
+from hearth.thinking.crafts.tidying import (
     Filing,
     Renaming,
     Tidier,

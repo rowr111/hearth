@@ -11,8 +11,8 @@ from hearth.making.tunes import TuneError, read_tune, revised
 from hearth.making.works import MUSIC, Occasion, Work, WorkError, Works
 from hearth.storage import transaction
 from hearth.thinking.answers import by_number
-from hearth.thinking.composing import Composer, ListenContext, TuneContext
-from hearth.thinking.workshop import LookedBack
+from hearth.thinking.crafts.composing import Composer, ListenContext, TuneContext
+from hearth.thinking.crafts.workshop import LookedBack
 
 # How strongly making up a tune is remembered; tunes shown at the keyboard besides
 # the last; and tunes of its own offered to rework.
@@ -45,9 +45,8 @@ class Keyboard(Maker):
         return self.composer.can_play()
 
     def make(self, at: datetime, place: str, doing: str) -> list[str]:
-        """Make up a tune, or rework one offered, then go back over it and mend it if
-        it likes. Kept unless its title was used lately, remembered, and put in the
-        jukebox if it chose so, a reworking taking its tune's place."""
+        """Make up a tune or rework one, go back over it and mend it if it likes. It is
+        kept unless its title was used lately, a reworking in its tune's place."""
         works, composer = self.works, self.composer
         memory = self.life.memory
         recent = works.tunes(TUNES_SHOWN + 1)

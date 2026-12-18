@@ -19,7 +19,7 @@ from hearth.resident.growth import Growth
 from hearth.resident.interests import Interests
 from hearth.resident.threads import Threads
 from hearth.thinking.mind import Decision, ScriptedMind
-from hearth.thinking.reflection_answer import Keep, Reflection
+from hearth.thinking.night.reflection_answer import Keep, Reflection
 from hearth.thinking.thinkers import Thinkers
 from hearth.town.clock import ManualClock
 from hearth.town.world import load_town
@@ -40,9 +40,8 @@ THINKERS = frozenset(field.name for field in fields(Thinkers))
 
 
 def make_loop(conn, clock, mind=None, *, seed=1, **parts):
-    """A loop in the real town, thinking with `mind` (the scripted mind, seeded with
-    `seed`, without one), with `parts` by name: its tables, its thinkers and the
-    loop's own settings. One left out is off."""
+    """A loop in the real town, with `parts` by name (tables, thinkers, the loop's own
+    settings), any left out off; without `mind`, a scripted one seeded with `seed`."""
     mind = mind if mind is not None else ScriptedMind(random.Random(seed))
     tables = {name: parts.pop(name) for name in TABLES & parts.keys()}
     thinkers = {name: parts.pop(name) for name in THINKERS & parts.keys()}
@@ -107,8 +106,7 @@ def diary_loop(conn, tmp_path, writer):
 
 
 class DeskWriter:
-    """A desk writer answering with `pieces` in turn (then nothing), keeping what it
-    was given, and noting each go."""
+    """A desk writer giving `pieces` in turn, then None, keeping each context."""
 
     def __init__(self, *pieces):
         self.pieces = list(pieces)
@@ -348,8 +346,7 @@ def offered(loop):
 
 
 def locked_on(monkeypatch, cls, name, call=1):
-    """Make the `call`th call of `cls.name` fail, as a locked database would, and
-    every other call work."""
+    """Make the `call`th call of `cls.name` fail as a locked database would."""
     real, calls = getattr(cls, name), []
 
     def write(*args, **kwargs):

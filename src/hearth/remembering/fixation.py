@@ -1,11 +1,6 @@
-"""Fixation ceilings: no one word or idea may take over what the resident keeps.
-
-A model left to itself comes back to the same few things. So a new item is refused
-when a content word, or a pair of them, would be in more held items than its
-ceiling allows; pairs catch an idea spread over several words. Kept memories
-compete instead: a new one may take the weakest crowding one's place. Small words,
-hearth's own wording and names never count, in English, German or Japanese. The
-same content words tell whether a text reads much like another.
+"""Fixation ceilings: no one word or idea may take over what the resident keeps, since
+a model left to itself comes back to the same few things. A new item is refused when a
+content word, or a pair of them, is already in as many held items as its ceiling.
 """
 
 import re
@@ -482,8 +477,7 @@ def too_close(text: str, others: Sequence[str]) -> bool:
 
 
 def name_word(name: str) -> str | None:
-    """The last content word of a name, which says most what it is, or None
-    ("someone")."""
+    """A name's last content word, which says most what it is; None for "someone"."""
     words = content_words_in_order(name)
     return words[-1] if words else None
 
@@ -502,7 +496,7 @@ def _content(text: str, exempt: frozenset[str]) -> frozenset[str]:
     return frozenset(_content_in_order(text, exempt))
 
 
-# Recall reads the same texts again and again, so their content words are kept.
+# Recall reads the same texts again and again, so their content words are cached.
 CONTENT_CACHED = 65_536
 
 
@@ -587,8 +581,7 @@ def crowding(
     return crowded
 
 
-# Few sets of names are in use, and every text comes with one: each set's words
-# are kept.
+# _name_words is cached: few sets of names are in use, and every text comes with one.
 NAME_SETS_CACHED = 16
 
 

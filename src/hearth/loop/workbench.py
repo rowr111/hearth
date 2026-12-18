@@ -1,5 +1,4 @@
-"""The workbench and its shelf of half-mended things: shelving something broken it
-found, looking the shelf over, and goes at the workbench mending the next thing on it
+"""The workbench and its shelf of half-mended things it found, mended a go at a time
 into its collection."""
 
 import logging
@@ -8,7 +7,7 @@ from datetime import datetime
 from hearth.loop.finds import Finding
 from hearth.loop.life import Life
 from hearth.storage import transaction
-from hearth.thinking.mending import Mender
+from hearth.thinking.town.mending import Mender
 from hearth.town.mending import HalfMended, Mending, goes_to_mend, room_on
 
 # How strong the memories of shelving, storing and mending something start.
@@ -27,17 +26,15 @@ class Workbench:
         mending: Mending | None,
         mender: Mender,
     ) -> None:
-        """`mending` is the shelf, and `finding` keeps its finds and collection, where
-        what it mends goes; without both, no shelf. `mender` chooses at the shelf."""
+        """`mending` is the shelf, None for no shelf; `mender` chooses at it."""
         self.life = life
         self.finding = finding
         self.mending = mending
         self.mender = mender
 
     def shelve_held(self, at: datetime, place: str) -> None:
-        """Put the broken thing it is holding on the shelf, mending it to take as
-        many goes as plain code says. With the shelf full, it chooses which thing on
-        it to put in storage to make room, or puts back what it brought instead."""
+        """Shelve the broken thing it holds. With the shelf full it stores one to make
+        room, or puts back what it brought."""
         finds = self.finding.finds
         if self.mending is None or finds is None:
             return
@@ -84,8 +81,7 @@ class Workbench:
             )
 
     def next_up(self) -> HalfMended | None:
-        """What a go at the workbench works on now, if anything (see
-        Mending.next_up)."""
+        """What a go at the workbench works on now, if anything."""
         return self.mending.next_up() if self.mending is not None else None
 
     def told(self, thing: HalfMended) -> list[str]:
@@ -111,9 +107,8 @@ class Workbench:
     def work(
         self, at: datetime, thing: HalfMended, note: str | None, place: str
     ) -> None:
-        """A go at mending `thing`, with the note on it, if it wrote one. Its last
-        go mends it: it goes into its collection, and if that is full, the thing it
-        chooses there is let go to make room."""
+        """A go at mending `thing`, with its note if any. The last go mends it into its
+        collection, letting go the thing it chooses there if that is full."""
         finds = self.finding.finds
         if self.mending is None or finds is None:
             return

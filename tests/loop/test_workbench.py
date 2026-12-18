@@ -7,7 +7,7 @@ from loop_town import AFTERNOON, TOWN, ChooseFirst, PracticeWriter, feed, make_l
 
 from hearth.resident.crafts import Crafts
 from hearth.resident.practice import Practice
-from hearth.thinking.mending import LookedOver
+from hearth.thinking.town.mending import LookedOver
 from hearth.town.clock import ManualClock
 from hearth.town.finds import COLLECTION_SIZE, Find, Finds
 from hearth.town.mending import LEAST_GOES, MOST_GOES, SHELF_ROOM, Mending

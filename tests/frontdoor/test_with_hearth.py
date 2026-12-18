@@ -1,6 +1,4 @@
-"""The front door and hearth together: what hearth sends it, served as hearth's
-own public view serves it; and what comes in at the door, done by hearth and
-answered."""
+"""The front door on PHP's test server and hearth together, end to end."""
 
 import json
 from contextlib import closing
@@ -42,8 +40,7 @@ pytestmark = NEEDS_PHP
 
 
 def test_what_hearth_sends_it_is_served_as_the_public_view_serves_it(tmp_path):
-    """The front door run as `hearth front-door serve` runs it, sent a round by
-    hearth's sender, beside the public view, made from the same database."""
+    """The door run as `hearth front-door serve` runs it, beside the public view."""
     database = tmp_path / "hearth.sqlite3"
     conn = storage.connect(database)
     Letters(conn).leave(KEEPER, NOW, "Good morning, Juniper.")
@@ -83,8 +80,6 @@ def test_what_hearth_sends_it_is_served_as_the_public_view_serves_it(tmp_path):
 
 
 def test_a_note_left_at_the_front_door_reaches_the_mailbox_and_is_answered(tmp_path):
-    """A friend's note, queued at the front door as its form will queue it, done by
-    hearth at its next turn there, and its answer kept at the front door."""
     database = tmp_path / "hearth.sqlite3"
     conn = storage.connect(database)
     mossy = People(conn).add("Mossy", NOW)
@@ -125,9 +120,7 @@ def test_a_note_left_at_the_front_door_reaches_the_mailbox_and_is_answered(tmp_p
 def test_the_owner_s_note_at_the_front_door_is_done_and_answered_with_their_view(
     tmp_path,
 ):
-    """The owner, logged in at the front door, leaves a note there: hearth does it at
-    its next turn, and the owner's page is told; the owner watching, hearth sends
-    their view, which the front door gives them alone."""
+    """Hearth then sends the watching owner's view, which the door gives them alone."""
     database = tmp_path / "hearth.sqlite3"
     conn = storage.connect(database)
     paired_device(conn)
@@ -172,8 +165,6 @@ def test_the_owner_s_note_at_the_front_door_is_done_and_answered_with_their_view
 
 
 def test_an_invite_made_at_the_front_door_logs_the_friend_in(tmp_path):
-    """The owner invites someone new at the front door: hearth keeps them, by the
-    username it checked, and the front door makes the link that logs them in."""
     database = tmp_path / "hearth.sqlite3"
     conn = storage.connect(database)
     paired_device(conn)
@@ -210,9 +201,7 @@ def test_an_invite_made_at_the_front_door_logs_the_friend_in(tmp_path):
 
 
 def test_a_device_paired_at_the_front_door_signs_the_owner_s_forms(tmp_path):
-    """The owner types a code made at home into the front door's Friends page:
-    hearth pairs the device, which then signs their forms there, and those hearth
-    does; a form it did not sign is refused, and not done."""
+    """A code made at home pairs it; a form it did not sign is refused, and not done."""
     database = tmp_path / "hearth.sqlite3"
     conn = storage.connect(database)
     context = load_page_context(database, TOWN, RESIDENT, ManualClock(NOW))

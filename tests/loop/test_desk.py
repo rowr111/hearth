@@ -25,7 +25,7 @@ from hearth.remembering.memory import Memory
 from hearth.resident.crafts import Crafts
 from hearth.resident.interests import Interests
 from hearth.resident.practice import Practice
-from hearth.thinking.pieces import PieceText
+from hearth.thinking.crafts.pieces import PieceText
 from hearth.town.clock import ManualClock
 from hearth.translations import DIARY_KIND, Translations
 

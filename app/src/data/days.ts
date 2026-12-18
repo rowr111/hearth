@@ -8,6 +8,7 @@ import type {
   PlayedWork,
   Said,
   Thought,
+  TuneWords,
   WorksWords,
   WrittenWork,
 } from "./shared";
@@ -36,9 +37,8 @@ export type Days = {
   // What it painted today, with the word of the button that closes the popup each
   // opens in.
   paintings: Listed<PaintedWork> & { close: string };
-  // What it made up at the keyboard today, with the words of the buttons that play
-  // and stop each.
-  tunes: Listed<PlayedWork> & { play: string; stop: string };
+  // What it made up at the keyboard today, with the words of its buttons.
+  tunes: Listed<PlayedWork> & TuneWords;
   finds: Listed<{ day: string; text: string }>;
   closed: Listed<{ day: string; outcome: string; said: Said }>;
   board: Listed<Pin>;

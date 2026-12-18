@@ -1,5 +1,4 @@
-"""The resident's life, as every part of the loop shares it, and how its needs move
-along."""
+"""The resident's life, which every part of the loop shares, and how its needs move."""
 
 import logging
 import random
@@ -22,7 +21,7 @@ from hearth.resident.threads import Threads
 from hearth.situation import Able, Situation
 from hearth.state import load_state
 from hearth.storage import transaction
-from hearth.thinking.about import names_it
+from hearth.thinking.crafts.about import names_it
 from hearth.thinking.prompts import Surroundings
 from hearth.town.clock import (
     Clock,
@@ -159,9 +158,8 @@ class Life:
         at: datetime,
         said: PutUpWords,
     ) -> None:
-        """Show `work` at the gallery, in the first free slot of its kind or else in
-        place of `take_down`, and say so in the feed as `said` words it. With none
-        free and no real slot named it stays unshown; one shown already stays put."""
+        """Show `work` in a free slot, else in place of `take_down`, and say so; with
+        neither it stays unshown, and one shown already stays put."""
         if work.slot is not None:
             return
         most = SLOTS[work.kind]

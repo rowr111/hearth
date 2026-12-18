@@ -17,7 +17,7 @@ from hearth.remembering.memory import Memory
 from hearth.remembering.thoughts import AUTOPILOT_MIND, SCRIPTED_MIND
 from hearth.resident.identity import Identity
 from hearth.resident.needs import NEED_RULES, STRENGTHS, Needs
-from hearth.thinking import prompts
+from hearth.thinking import choosing, prompts
 from hearth.thinking.brain import Brain
 from hearth.thinking.providers.request import Request
 from hearth.town.clock import reflection_day
@@ -172,7 +172,7 @@ class ModelMind:
             return self._carry_on(world, needs, TIRED)
         people = self._people()
         held = self.records.finds.held() if self.records.finds else None
-        scene = prompts.Scene(
+        scene = choosing.Scene(
             # Shuffled each time, as a model leans toward what is listed first.
             world.observe().shuffled(self.rng),
             world.clock.now(),
@@ -186,17 +186,17 @@ class ModelMind:
         outlook = self._outlook(scene.now, people)
         request = Request(
             model=self.brain.provider.routine_model,
-            system=prompts.system_prompt(self.identity, outlook, scene.now),
+            system=choosing.system_prompt(self.identity, outlook, scene.now),
             prompt=self._situation(world, needs, scene),
             max_tokens=MAX_TOKENS,
             effort=EFFORT,
-            schema=prompts.answer_schema(labels, let_go),
+            schema=choosing.answer_schema(labels, let_go),
             repeated=True,
         )
         text = self.brain.ask_or_none(request, "choose")
         if text is None:
             return self._carry_on(world, needs, FOGGY)
-        plan = prompts.parse_plan(text, labels, let_go)
+        plan = choosing.parse_plan(text, labels, let_go)
         if plan is None:
             log.warning("The plan could not be used.")
             return self._carry_on(world, needs, FOGGY)
@@ -209,7 +209,7 @@ class ModelMind:
             return {KEEPER: self.identity.keeper}
         return people.known(self.identity.keeper)
 
-    def _outlook(self, now: datetime, people: Mapping[str, str]) -> prompts.Outlook:
+    def _outlook(self, now: datetime, people: Mapping[str, str]) -> choosing.Outlook:
         """What it carries from day to day: its beliefs, the lines it holds, its open
         threads and its interests, and its latest night."""
         records = self.records
@@ -225,7 +225,7 @@ class ModelMind:
             if records.interests
             else []
         )
-        return prompts.Outlook(
+        return choosing.Outlook(
             beliefs=beliefs,
             lines=prompts.held_texts(records.character),
             threads=threads,
@@ -233,12 +233,12 @@ class ModelMind:
             night=night,
         )
 
-    def _situation(self, world: World, needs: Needs, scene: prompts.Scene) -> str:
+    def _situation(self, world: World, needs: Needs, scene: choosing.Scene) -> str:
         """What is true right now, and what comes back to it here."""
         cue = scene.cue()
         practice = self.records.practice
         described = practice.described(scene.now) if practice else None
-        return prompts.situation_prompt(
+        return choosing.situation_prompt(
             scene,
             needs.describe(),
             recollections=self.memory.recall(world.state.location, scene.now, cue),
@@ -262,8 +262,8 @@ class ModelMind:
         self,
         world: World,
         needs: Needs,
-        scene: prompts.Scene,
-        plan: prompts.Plan,
+        scene: choosing.Scene,
+        plan: choosing.Plan,
         model: str,
     ) -> Decision:
         """As much of its plan as can be followed, and its moment to remember if the

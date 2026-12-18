@@ -1,7 +1,6 @@
 """The workshop's shelf of half-mended things: a broken find goes on it while there is
-room, takes LEAST_GOES to MOST_GOES goes at the workbench, one thing at a time, and
-is mended into its collection, unless stored (thrown away, said kindly) to give up on
-it or make room.
+room and takes a few goes at the workbench to mend, unless stored (thrown away, said
+kindly).
 """
 
 import random
@@ -87,8 +86,7 @@ HOW_FAR = {
 
 
 def how_far(thing: HalfMended) -> str:
-    """How far along mending a thing on the shelf is, in words, as the resident is
-    told it: never by its number of goes."""
+    """How far along mending is, in words, as the resident is told it: never by goes."""
     return HOW_FAR[stage(thing)]
 
 
@@ -112,9 +110,8 @@ class Mending:
         return room_on(self.shelf())
 
     def take_held(self, at: datetime, goes: int) -> HalfMended | None:
-        """Put what the resident is holding on the shelf, mending it to take `goes`
-        goes (see goes_to_mend), if it is broken and the shelf has room: what went
-        on it, if anything."""
+        """Shelve what it holds, to take `goes` goes, if broken and there is room: what
+        went on it, if anything."""
         if not self.has_room():
             return None
         with transaction(self.conn):
@@ -129,14 +126,14 @@ class Mending:
         return from_row(HalfMended, row, found=found)
 
     def choose(self, thing: HalfMended) -> None:
-        """Choose `thing` to work on next (see next_up)."""
+        """Choose `thing` to work on next."""
         with transaction(self.conn):
             self.conn.execute(
                 "UPDATE mending SET chosen = (find = ?)", (thing.found.id,)
             )
 
     def next_up(self) -> HalfMended | None:
-        """What its next go at the workbench works on (see next_up_on)."""
+        """What its next go at the workbench works on."""
         return next_up_on(self.shelf())
 
     def work(
@@ -146,9 +143,8 @@ class Mending:
         at: datetime,
         let_go: str | None = None,
     ) -> MendingGo:
-        """A go at mending `thing`, with its note, if it wrote one; the last go mends it
-        into its collection, letting go of `let_go` (else the least minded) if full.
-        Raises ValueError for a thing not on the shelf."""
+        """A go at mending `thing`; the last mends it into its collection, letting go
+        `let_go` (else the least minded) if full. Raises ValueError if not shelved."""
         going = None
         with transaction(self.conn):
             current = self._one(thing.found.id)

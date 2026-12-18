@@ -135,7 +135,7 @@ it("lists the conversations before the latest by year and month, and opens a mon
 
 it("says when there are no letters yet", async () => {
   showLetters({ ...SHOWN, items: [] });
-  expect((await screen.findByText("No notes yet.")).tagName).toBe("LI");
+  expect((await screen.findByText("No notes yet.")).tagName).toBe("P");
 });
 
 // The form to write, as a friend at the front door has it: from no one else.

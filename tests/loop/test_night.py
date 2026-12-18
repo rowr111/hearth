@@ -40,7 +40,7 @@ from hearth.resident.settled import ProposedStatement, Settled
 from hearth.resident.threads import ProposedThread
 from hearth.resident.views import ProposedView, Views
 from hearth.state import REFLECTION
-from hearth.thinking.reflection import ReflectionUnavailable
+from hearth.thinking.night.reflection import ReflectionUnavailable
 from hearth.town.clock import YEAR_DAYS, ManualClock, TownClock, day_of, reflection_day
 from hearth.town.moves import Activity
 

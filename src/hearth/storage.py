@@ -796,6 +796,11 @@ MIGRATIONS: tuple[str, ...] = (
     """
     CREATE INDEX feed_done ON feed (text) WHERE kind = 'did';
     """,
+    # Version 4: every text the translator gave up on is tried again, since its
+    # instructions were changed.
+    """
+    DELETE FROM translation_tries;
+    """,
 )
 
 SCHEMA_VERSION = len(MIGRATIONS)
@@ -815,9 +820,8 @@ class StorageError(HearthError):
 
 
 def connect(path: Path, backups: Path | None = None) -> sqlite3.Connection:
-    """Open the database, made or upgraded as needed, with a copy kept in `backups`
-    before an upgrade. It is in autocommit mode, so a read never goes stale; write
-    inside `transaction`."""
+    """Open the database, made or upgraded (a copy kept in `backups` first). It is in
+    autocommit mode, so reads never go stale; write inside `transaction`."""
     conn = sqlite3.connect(path, autocommit=True)
     try:
         # These settings cannot change inside a transaction, so they come first.
@@ -856,9 +860,8 @@ SAVEPOINT = "inside"
 
 @contextmanager
 def transaction(conn: sqlite3.Connection) -> Iterator[None]:
-    """Writes that go in together or not at all. The outermost takes the write lock
-    at once (BEGIN IMMEDIATE), so what it reads is what it writes on; one inside
-    another is a savepoint, so several tables' writes make one transaction."""
+    """Writes that go in together or not at all: the outermost takes the write lock
+    at once (BEGIN IMMEDIATE); one inside another is a savepoint."""
     inside = conn.in_transaction
     conn.execute(f"SAVEPOINT {SAVEPOINT}" if inside else "BEGIN IMMEDIATE")
     try:
@@ -955,9 +958,8 @@ _READERS: dict[object, Callable[[Any], object]] = {
 
 
 def from_row[T](cls: type[T], row: sqlite3.Row, **given: object) -> T:
-    """The dataclass `cls` from `row`: each field read from the column of its name
-    by its type (see _READERS), but for those `given`. Raises TypeError for a field
-    of another type that is not given."""
+    """The dataclass `cls` from `row`, each field from its column by its type, but for
+    those `given`. Raises TypeError for a field it cannot read that is not given."""
     values: dict[str, object] = {}
     for name, read in _readers(cls):
         if name in given:
@@ -976,9 +978,8 @@ def columns(
     leave_out: Collection[str] = (),
     renamed: Mapping[str, str] | None = None,
 ) -> str:
-    """The columns a SELECT reads `cls` from (see from_row): a column for each field,
-    but for those in `leave_out`, which are not columns, and those `renamed`, read
-    from another column under the field's name; of the table `of`, if given."""
+    """The SELECT list for `cls` (see from_row), but for `leave_out`; `renamed` fields
+    are read from another column, and `of` names the table."""
     renamed = renamed or {}
     table = f"{of}." if of else ""
     return ", ".join(
@@ -991,8 +992,7 @@ def columns(
 def insert[T](
     conn: sqlite3.Connection, table: str, cls: type[T], values: Mapping[str, object]
 ) -> T:
-    """A new row in `table` from its columns' `values`, read back as stored into the
-    dataclass `cls`."""
+    """Insert `values` into `table` and read the row back as the dataclass `cls`."""
     row = conn.execute(
         f"INSERT INTO {table} ({', '.join(values)}) VALUES ({marks(len(values))}) "
         f"RETURNING {columns(cls)}",
@@ -1003,8 +1003,7 @@ def insert[T](
 
 @functools.cache
 def _readers(cls: type) -> tuple[tuple[str, Callable[[Any], object] | None], ...]:
-    """A dataclass's fields, each with how its column is read, or None if it is not
-    read as stored."""
+    """Each field of a dataclass with its column's reader, None if it must be given."""
     hints = typing.get_type_hints(cls)
     return tuple(
         (field.name, _reader(hints[field.name]))
@@ -1021,8 +1020,7 @@ def _reader(hint: object) -> Callable[[Any], object] | None:
 
 
 def _plain(hint: object) -> bool:
-    """Whether a field of type `hint` is stored as it is: a number, text, a Literal
-    kind, or one of those or None."""
+    """Whether `hint` is stored as is: numbers, text, Literals, or those or None."""
     hint = unaliased(hint)
     origin = typing.get_origin(hint)
     if origin is typing.Literal:
@@ -1052,8 +1050,7 @@ def in_parts[T](values: Sequence[T]) -> Iterator[list[T]]:
 
 
 def save_state(conn: sqlite3.Connection, name: str, value: Any, at: datetime) -> None:
-    """Save a named piece of the resident's state as JSON, in a transaction of its
-    own (wrap related ones in another)."""
+    """Save a named piece of state as JSON in its own transaction, or the caller's."""
     with transaction(conn):
         conn.execute(
             """

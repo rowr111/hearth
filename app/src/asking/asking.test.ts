@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { queuedAtTheDoor, setHidden, wait } from "../testing/testing";
+import { answer, queuedAtTheDoor, setHidden, wait } from "../testing/testing";
 import {
   ASK_AGAIN_MS,
   askAgain,
@@ -22,7 +22,7 @@ beforeEach(() => {
     "fetch",
     vi.fn(async () => {
       answered += 1;
-      return { ok: true, json: async () => ({ answered }) };
+      return answer(200, { answered });
     }),
   );
 });
@@ -71,12 +71,29 @@ it("keeps what hearth said last while it cannot answer, and asks again", async (
   expect(result.current).toEqual({ answered: 2 });
 });
 
+it("sends back the tag of what it shows, keeping it while hearth says it is unchanged", async () => {
+  vi.mocked(fetch).mockImplementation(async (_path, init) => {
+    answered += 1;
+    const has = new Headers(init?.headers).get("If-None-Match");
+    return has === 'W/"1"'
+      ? answer(304, null)
+      : answer(200, { answered }, { ETag: 'W/"1"' });
+  });
+  const { result } = askEvery2s();
+  await wait(2000);
+  expect(answered).toBe(2);
+  expect(result.current).toEqual({ answered: 1 });
+  const [, second] = vi.mocked(fetch).mock.calls[1] ?? [];
+  expect(new Headers(second?.headers).get("If-None-Match")).toBe('W/"1"');
+  // Unchanged is answered: asked again as often as before, not sooner.
+  await wait(1999);
+  expect(answered).toBe(2);
+  await wait(1);
+  expect(answered).toBe(3);
+});
+
 it("asks again within a second when hearth could not answer, however seldom it asks", async () => {
-  vi.mocked(fetch).mockResolvedValueOnce({
-    ok: false,
-    status: 503,
-    json: async () => ({}),
-  } as unknown as Response);
+  vi.mocked(fetch).mockResolvedValueOnce(answer(503, {}));
   const { result } = renderHook(() =>
     useAsked<{ answered: number }>("/api/x", 30_000),
   );
@@ -105,7 +122,7 @@ function downFor(downMs: number): number[] {
       throw new TypeError("Failed to fetch");
     }
     answered += 1;
-    return { ok: true, json: async () => ({ answered }) } as Response;
+    return answer(200, { answered });
   });
   return gaps;
 }
@@ -186,13 +203,13 @@ it("asks again at once when told to, then every so often from then", async () =>
 });
 
 it("told to ask again while asking, asks once more as soon as the answer comes", async () => {
-  let answer: (() => void) | undefined;
+  let release: (() => void) | undefined;
   vi.mocked(fetch).mockImplementationOnce(async () => {
     await new Promise<void>((resolve) => {
-      answer = resolve;
+      release = resolve;
     });
     answered += 1;
-    return { ok: true, json: async () => ({ answered }) } as Response;
+    return answer(200, { answered });
   });
   askEvery2s();
   await wait(0);
@@ -201,7 +218,7 @@ it("told to ask again while asking, asks once more as soon as the answer comes",
   });
   expect(answered).toBe(0);
   await act(async () => {
-    answer?.();
+    release?.();
   });
   await wait(0);
   expect(answered).toBe(2);
@@ -286,6 +303,7 @@ it("does not cut off an answer that has begun to come, however slowly", async ()
     answered += 1;
     return {
       ok: true,
+      headers: new Headers(),
       json: () =>
         new Promise((resolve) => {
           setTimeout(() => resolve({ answered }), ASK_WAIT_MS * 2);
@@ -322,6 +340,29 @@ it("tries to load again less often each time hearth cannot answer, up to a limit
   expect(result.current).toEqual({ answered: 1 });
   await wait(60_000);
   expect(gaps).toHaveLength(5);
+});
+
+it("has what it loaded at once when asked again, asking no more", async () => {
+  const first = loadIn2s();
+  await wait(0);
+  first.unmount();
+  // What each render has, the very first included.
+  const rendered: unknown[] = [];
+  renderHook(() => rendered.push(useLoaded("/api/x", 2000)));
+  expect(rendered[0]).toEqual({ answered: 1 });
+  await wait(10_000);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("waits for the tab to show to try to load again", async () => {
+  vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await setHidden(true);
+  const { result } = loadIn2s();
+  await wait(60_000);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await setHidden(false);
+  await wait(0);
+  expect(result.current).toEqual({ answered: 1 });
 });
 
 it("stops trying to load once the page that asked is gone", async () => {

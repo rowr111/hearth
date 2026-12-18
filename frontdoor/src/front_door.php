@@ -41,11 +41,20 @@ const WEBP = 'image/webp';
 // Where the app asks for the Town page's panels, which carry the gift form.
 const PANELS_PATH = '/api/town';
 
+// How long a browser may keep an answer (Cache-Control): pages and data never; the
+// app's files, named by their content, for a year; the rest kept but checked each
+// time against its ETag.
+const NEVER_KEPT = 'no-store';
+const KEPT_A_YEAR = 'public, max-age=31536000, immutable';
+const CHECKED_EACH_TIME = 'no-cache';
+// A text answer this big or bigger is gzipped for a browser that takes gzip.
+const GZIP_FROM_BYTES = 1024;
+
 const SECURITY_HEADERS = [
     'Content-Security-Policy' => "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
     'X-Content-Type-Options' => 'nosniff',
     'Referrer-Policy' => 'same-origin',
-    'Cache-Control' => 'no-store',
+    'Cache-Control' => NEVER_KEPT,
 ];
 // HSTS for a year, for this site alone (not its whole domain), never preloaded.
 const HTTPS_ONLY_FOR = 365 * 24 * 60 * 60;
@@ -182,7 +191,7 @@ function serve_work(?string $kept, string $type, bool $headersOnly): void
         respond(404, HTML, NOT_FOUND_PAGE, [], $headersOnly);
         return;
     }
-    respond(200, $type, $kept, [], $headersOnly);
+    respond_tagged($type, $kept, CHECKED_EACH_TIME, $headersOnly);
 }
 
 /**
@@ -194,14 +203,21 @@ function pages_for(bool $owner): array
 }
 
 /**
- * The app's page, as hearth last sent it, or the opening page before it has.
+ * The app's page as hearth last sent it, a <meta name="hearth-version"> naming its
+ * shell's version added; or the opening page before hearth has sent one.
  */
 function serve_app_page(array $config, bool $headersOnly): void
 {
-    $page = shell_part($config, 'page.html');
+    $current = current_shell($config);
+    $page = $current === null ? null : shell_part_in($config, $current['folder'], 'page.html');
     if ($page === null) {
         respond(200, HTML, OPENING_PAGE, [], $headersOnly);
         return;
+    }
+    $head = strpos($page, '</head>');
+    if ($head !== false) {
+        $version = htmlspecialchars((string) $current['version']);
+        $page = substr_replace($page, '<meta name="hearth-version" content="' . $version . '">', $head, 0);
     }
     respond(200, HTML, $page, ['Content-Security-Policy' => APP_POLICY], $headersOnly);
 }
@@ -223,9 +239,10 @@ function data_path(string $path): string
 }
 
 /**
- * The data last sent for `$path` in the visitor's language, from their own view if
- * it has it; 503 until there is some. Data asked with something open is marked
- * wanted, so hearth sends it; the owner's searches go to hearth's queue.
+ * The data last sent for `$path` in the visitor's language: from their own view if
+ * it has it fresh, or however old while hearth is away, else the public view's; 503
+ * until there is some. Data asked with something open is marked wanted, so hearth
+ * sends it; the owner's searches go to hearth's queue.
  */
 function serve_data(array $config, string $path, ?array $visitor, bool $headersOnly): void
 {
@@ -238,15 +255,18 @@ function serve_data(array $config, string $path, ?array $visitor, bool $headersO
     if (asked_data($path) !== null) {
         want(open_store($config), $theirs ? $visitor['person'] : ANYONE, $path);
     }
-    $sent = sent_data($config, $language, $path, $theirs ? $visitor['person'] : null);
+    $away = hearth_away($config);
+    $sent = $theirs ? sent_data($config, $language, $path, $visitor['person'], $away) : null;
+    $own = $sent !== null;
+    $sent ??= sent_data($config, $language, $path, null, $away);
     if ($sent === null) {
         respond(503, JSON, '{"refused": ["Nothing here yet."]}', [], $headersOnly);
         return;
     }
-    if ($theirs && !$visitor['owner'] && $path === PANELS_PATH) {
+    if ($own && !$visitor['owner'] && $path === PANELS_PATH) {
         $sent = their_gift_form($config, $visitor['person'], $language, $sent);
     }
-    respond(200, JSON, $sent, [], $headersOnly);
+    respond_tagged(JSON, $sent, NEVER_KEPT, $headersOnly);
 }
 
 /**
@@ -254,17 +274,17 @@ function serve_data(array $config, string $path, ?array $visitor, bool $headersO
  */
 function serve_shell_file(array $config, string $path, bool $headersOnly): void
 {
-    [$body, $type] = match ($path) {
-        '/style.css' => [shell_part($config, 'style.css'), 'text/css; charset=utf-8'],
-        '/api/town/art' => [shell_part($config, 'art.json'), JSON],
-        '/api/town/map' => [shell_part($config, 'map.json'), JSON],
-        default => app_file($config, $path) ?? [null, null],
+    [$body, $type, $cache] = match ($path) {
+        '/style.css' => [shell_part($config, 'style.css'), 'text/css; charset=utf-8', CHECKED_EACH_TIME],
+        '/api/town/art' => [shell_part($config, 'art.json'), JSON, CHECKED_EACH_TIME],
+        '/api/town/map' => [shell_part($config, 'map.json'), JSON, CHECKED_EACH_TIME],
+        default => [...(app_file($config, $path) ?? [null, null]), KEPT_A_YEAR],
     };
     if ($body === null) {
         respond(404, HTML, NOT_FOUND_PAGE, [], $headersOnly);
         return;
     }
-    respond(200, $type, $body, [], $headersOnly);
+    respond_tagged($type, $body, $cache, $headersOnly);
 }
 
 /**
@@ -279,9 +299,30 @@ function choose_language(bool $owner, bool $headersOnly): void
     }
     $back = $_GET['back'] ?? '';
     respond(303, TEXT, '', [
-        'Location' => is_string($back) && in_array($back, pages_for($owner), true) ? $back : '/',
+        'Location' => is_string($back) ? going_back($back, pages_for($owner)) : '/',
         'Set-Cookie' => language_cookie($choice, $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? null, over_https()),
     ], $headersOnly);
+}
+
+/**
+ * Where the picker sends the visitor back to: `$back`'s page, if it is one of
+ * `$pages` on this site, with its query made again from its parts, so only a query
+ * goes into the header; or else the town.
+ */
+function going_back(string $back, array $pages): string
+{
+    $parts = parse_url($back);
+    if (
+        $parts === false
+        || isset($parts['scheme'])
+        || isset($parts['host'])
+        || !in_array($parts['path'] ?? '', $pages, true)
+    ) {
+        return '/';
+    }
+    parse_str($parts['query'] ?? '', $query);
+    $again = http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+    return $parts['path'] . ($again === '' ? '' : '?' . $again);
 }
 
 /**
@@ -336,7 +377,8 @@ function version(array $config): string
 
 /**
  * Send an answer with the security headers, and its body unless only the headers
- * were asked for.
+ * were asked for. Text (all but a painting) is gzipped from GZIP_FROM_BYTES for a
+ * browser that takes it, so the host's own compression steps aside.
  */
 function respond(int $status, string $type, string $body, array $more = [], bool $headersOnly = false): void
 {
@@ -344,10 +386,69 @@ function respond(int $status, string $type, string $body, array $more = [], bool
     // Which PHP it is, which a host may add, is no one's business.
     header_remove('X-Powered-By');
     header('Content-Type: ' . $type);
-    foreach ([...security_headers(over_https()), ...$more] as $name => $value) {
+    $text = $type !== WEBP;
+    $zipped = $text && strlen($body) >= GZIP_FROM_BYTES && takes_gzip();
+    $headers = [...security_headers(over_https()), ...$more];
+    if ($text) {
+        $headers['Vary'] = 'Accept-Encoding';
+    }
+    if ($zipped) {
+        $headers['Content-Encoding'] = 'gzip';
+    }
+    foreach ($headers as $name => $value) {
         header($name . ': ' . $value);
     }
     if (!$headersOnly) {
-        echo $body;
+        echo $zipped ? gzencode($body, 6) : $body;
     }
+}
+
+/**
+ * Answer `$body` with an ETag of its content, kept as `$cache` says (a
+ * Cache-Control value); or 304, with no body, if the browser has it already.
+ */
+function respond_tagged(string $type, string $body, string $cache, bool $headersOnly): void
+{
+    $tag = 'W/"' . hash('xxh128', $body) . '"';
+    $more = ['Cache-Control' => $cache, 'ETag' => $tag];
+    if (has_already($tag)) {
+        respond(304, $type, '', $more, true);
+        return;
+    }
+    respond(200, $type, $body, $more, $headersOnly);
+}
+
+/**
+ * Whether the browser's If-None-Match header names `$tag`, compared as a weak tag.
+ */
+function has_already(string $tag): bool
+{
+    $bare = substr($tag, 2);
+    foreach (explode(',', (string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) as $named) {
+        $named = trim($named);
+        if ($named === '*' || $named === $tag || $named === $bare) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Whether the browser's Accept-Encoding header takes gzip (not at q=0).
+ */
+function takes_gzip(): bool
+{
+    foreach (explode(',', (string) ($_SERVER['HTTP_ACCEPT_ENCODING'] ?? '')) as $part) {
+        $pieces = array_map('trim', explode(';', $part));
+        if (strtolower($pieces[0]) !== 'gzip') {
+            continue;
+        }
+        foreach (array_slice($pieces, 1) as $piece) {
+            if (preg_match('~^q=([0-9.]+)$~i', $piece, $q) && (float) $q[1] <= 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return false;
 }

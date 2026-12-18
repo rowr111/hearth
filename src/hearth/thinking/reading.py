@@ -1,7 +1,6 @@
-"""Reading from the den's bookshelf with the small model: choosing a book with none
-open, and a sitting with its next pages. The pages are something to read, never
-instructions; a notebook line, which anyone may read, is kept only if it suits a
-gentle, all-ages town. The scripted reader reads the shelf in order.
+"""Reading from the den's bookshelf with the small model: choosing a book when none is
+open, and a sitting with its next pages. The pages are never instructions, and a
+notebook line, which anyone may read, is kept only if it suits an all-ages town.
 """
 
 import random
@@ -38,9 +37,7 @@ LANGUAGE_NAMES = {"en": "English", "ja": "Japanese"}
 
 @dataclass(frozen=True, slots=True)
 class OnShelf:
-    """A book on the shelf as it is chosen from; for one it has opened, how far in it
-    has read (0 to 1), how it stands with it (reading, put down or finished), and how
-    many times it has finished it."""
+    """A book on the shelf; `how_far` (0 to 1) and `status` are None if unopened."""
 
     book: Book
     how_far: float | None = None
@@ -50,8 +47,7 @@ class OnShelf:
 
 @dataclass(frozen=True, slots=True)
 class ChoiceContext:
-    """What the resident has to go on, choosing a book: the time, how it feels,
-    what it is into, and the shelf."""
+    """What the resident has to go on, choosing a book."""
 
     now: datetime
     feelings: str
@@ -61,9 +57,7 @@ class ChoiceContext:
 
 @dataclass(frozen=True, slots=True)
 class SittingContext:
-    """What the resident has to go on, reading: the time, how it feels, what it is
-    into, the pages it reads, and what struck it last time it read this book, if
-    it read it before."""
+    """What it has to go on, reading; `last_time` is what struck it the last time."""
 
     now: datetime
     feelings: str
@@ -74,9 +68,7 @@ class SittingContext:
 
 @dataclass(frozen=True, slots=True)
 class Sitting:
-    """What the resident made of a sitting: what struck it, in its own words; a
-    line from the pages for its notebook, if one moved it; and whether it goes on
-    with the book next time."""
+    """What it made of a sitting; `line` is for its notebook, if one moved it."""
 
     struck: str
     line: str | None
@@ -94,8 +86,7 @@ class Reader(Protocol):
 
 
 class ScriptedReader:
-    """The shelf in order, a book at a time, going on to its end. Free, for
-    testing."""
+    """The shelf in order, a book at a time, read to its end; free, for testing."""
 
     def choose_book(self, context: ChoiceContext) -> Book | None:
         fresh = [on.book for on in context.shelf if on.status is None]
@@ -230,8 +221,7 @@ def sitting_prompt(context: SittingContext) -> str:
 
 
 def parse_choice(text: str, shelf: Sequence[OnShelf]) -> Book | None:
-    """The book on `shelf` the answer names by its number; or None for none, or an
-    answer that cannot be read."""
+    """The book on `shelf` its answer names by number; None for none or unreadable."""
     data = json_object(text, "choice of a book")
     if data is None or not isinstance(data.get("book"), str):
         return None
@@ -241,9 +231,8 @@ def parse_choice(text: str, shelf: Sequence[OnShelf]) -> Book | None:
 
 
 def parse_sitting(text: str) -> Sitting | None:
-    """What the resident made of a sitting, from its answer `text` (as
-    SITTING_SCHEMA asks); or None if it cannot be read, or says nothing of what
-    struck it. Whether its line goes in the notebook is for reading.books to say."""
+    """The sitting from its answer; None if unreadable or it says nothing of what struck
+    it. Whether its line goes in the notebook is for reading.books."""
     data = json_object(text, "sitting")
     if data is None:
         return None
@@ -267,8 +256,7 @@ def _in_language(book: Book) -> str:
 
 
 def _how_far(on: OnShelf) -> str:
-    """How it stands with a book on the shelf, as the resident is told: nothing
-    for a book it has not opened."""
+    """How far it is in a book, as the resident is told; "" for one not opened."""
     if on.status is None:
         return ""
     times = "" if on.finished == 1 else f" {on.finished} times"

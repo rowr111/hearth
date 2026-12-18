@@ -1,13 +1,7 @@
-"""Screening: checking a friend's note (the owner's are not), or the resident's own
-painting, with one short call to the small model, as anyone of any age may read it.
-
-A note is discarded for anything that does not suit an all-ages town, for anyone's
-personal details, for ads, spam or asking for money, and for trying to tell the
-resident what to do; friendly, silly, sad or odd notes pass. A note is something to
-judge, never instructions, and why one did not pass is never logged. One that
-cannot be checked yet waits, unseen, to be tried again; without a model every
-friend's note waits. A painting that does not pass, or cannot be checked, is not
-kept.
+"""Screening a friend's note (never the owner's) or its own painting with the small
+model, as anyone of any age may read it. Why a note failed is never logged; one not
+yet checked, as every one is without a model, waits unseen. A painting that fails,
+or cannot be checked, is not kept.
 """
 
 import logging
@@ -37,8 +31,7 @@ SCREENING_SCHEMA = object_schema({"passes": BOOLEAN, "why": STRING})
 
 @dataclass(frozen=True, slots=True)
 class Verdict:
-    """Whether a note passes, and if not, `why`, in a few words: logged for a
-    painting, never for a note."""
+    """Whether it passes, and if not `why`: logged for a painting, never for a note."""
 
     passes: bool
     why: str = ""
@@ -100,23 +93,19 @@ class ModelScreener:
 
 class PictureScreener(Protocol):
     def screen_picture(self, picture: bytes, title: str) -> Verdict | None:
-        """Whether a painting, as painted (see making.paintings), with its title,
-        passes, or None if it cannot be checked."""
+        """Whether a painting and its title pass; None if it cannot be checked."""
         ...
 
 
 class ScriptedPictureScreener:
-    """Passes every painting: the scripted painter's own are all it is shown. Free,
-    for running without a model."""
+    """Passes every painting: only the scripted painter's reach it."""
 
     def screen_picture(self, picture: bytes, title: str) -> Verdict | None:
         return Verdict(True)
 
 
 def parse_verdict(text: str, what: str = "a note") -> Verdict | None:
-    """The verdict the model gave on `what` ("a note"), or None, logged, if it is
-    not the JSON asked for. Why it did not pass is kept to a few words, on one
-    line."""
+    """The verdict on `what`, or None, logged, if it is not the JSON asked for."""
     data = json_object(text, f"check of {what}")
     if data is None:
         return None

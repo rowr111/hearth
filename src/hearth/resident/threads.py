@@ -30,8 +30,7 @@ DRIFTS_AFTER = timedelta(days=14)
 
 @dataclass(frozen=True, slots=True)
 class Thread:
-    """A thread. `id` and `person` are internal and never shown. `closed_at` and
-    `outcome` ("done", "given up" or "drifted") say how it ended, once it has."""
+    """A thread: `person` is an internal key, never shown; `outcome`, how it ended."""
 
     id: int
     kind: ThreadKind
@@ -46,8 +45,7 @@ class Thread:
     outcome: Ending | None = None
 
     def describe(self, people: Mapping[str, str]) -> str:
-        """The thread as the resident is shown it: its words, and what kind it is.
-        `people` names the people it knows by their internal keys."""
+        """Its words and kind, as shown; `people` names people by internal key."""
         if self.kind == "project":
             kind = f"a {self.craft} project" if self.craft else "a project"
         elif self.kind == "question":
@@ -61,9 +59,8 @@ class Thread:
 
 @dataclass(frozen=True, slots=True)
 class ProposedThread:
-    """A thread from reflection. `thread_id` is the open thread it moves on or
-    closes, or None for a new one, which is then a `kind` of thread (a promise to
-    `person`, if anyone; a project in `craft`, if any)."""
+    """A thread from reflection: `thread_id` is the open one it moves on or closes, or
+    None for a new `kind` of thread (a promise to `person`, a project in `craft`)."""
 
     text: str
     evidence: str
@@ -76,8 +73,7 @@ class ProposedThread:
 
 @dataclass(frozen=True, slots=True)
 class ThreadChanges:
-    """What a night's reflection changed: each thread as it now is, with the
-    evidence that moved it."""
+    """What a night's reflection changed, each thread as it now is."""
 
     opened: tuple[Thread, ...] = ()
     done: tuple[Thread, ...] = ()
@@ -87,8 +83,7 @@ class ThreadChanges:
 
 class Threads:
     def __init__(self, conn: sqlite3.Connection, names: Collection[str] = ()) -> None:
-        """`names` (the resident's own, the Keeper's) never count toward the
-        fixation ceiling."""
+        """`names` (its own, the Keeper's) never count toward the fixation ceiling."""
         self.conn = conn
         self.names = names
 
@@ -109,8 +104,7 @@ class Threads:
         return [from_row(Thread, row) for row in rows]
 
     def drift_promises_to(self, person: str, at: datetime) -> list[Thread]:
-        """Let every open promise to a person drift, at `at`: someone whose invite was
-        revoked, and whose letters were taken down. Returns the promises."""
+        """Let every open promise to `person` drift, as when their invite is revoked."""
         promises = self.promises_to(person)
         with transaction(self.conn):
             for promise in promises:
@@ -128,9 +122,8 @@ class Threads:
     def revise(
         self, proposed: Sequence[ProposedThread], day_texts: Sequence[str], at: datetime
     ) -> ThreadChanges:
-        """Apply a night's reflection: first close, and move on, the open threads it
-        gave by number, then open the new ones while there is room. `day_texts` is
-        what it was shown of its day, which evidence must quote."""
+        """Close or move on the threads named, then open new ones while there is room;
+        evidence must quote `day_texts`, what it was shown of its day."""
         held = {thread.id: thread for thread in self.open_threads()}
         current = {thread.id: (thread.kind, thread.text) for thread in held.values()}
         done, given_up, opened = [], [], []

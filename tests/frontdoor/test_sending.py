@@ -65,14 +65,9 @@ TOWN_STATES = {(language, TOWN_STATE) for language in LANGUAGES}
 
 
 class FakeFrontDoor:
-    """A front door that checks each request as the real one does, keeps what it is
-    sent (`bodies`), and answers with its shell's version; it may be `down`,
-    `refusing` with a status, or go down after `up_for` more requests.
-
-    At hearth's turns at its queue it keeps the `turns`, the `revoked` and each
-    answer once (unless `forgetful`), gives its unanswered `queue`, and says who is
-    `watching` and what is `wanted`. It says which paintings and tunes it holds,
-    and of either that is None nothing, as an older front door does."""
+    """A front door checking each request as the real one does, keeping all it is sent
+    and given at its queue; of `paintings` or `tunes` that is None it says nothing, as
+    an older front door does."""
 
     def __init__(self) -> None:
         self.shell: str | None = None
@@ -148,8 +143,7 @@ class FakeFrontDoor:
 
 
 def unpacked(body):
-    """What hearth packed into `body` (see sending.packed), as the front door
-    unpacks it."""
+    """What hearth packed into `body`, unpacked as the front door does."""
     return gzip.decompress(base64.urlsafe_b64decode(body + b"=" * (-len(body) % 4)))
 
 
@@ -187,8 +181,7 @@ class Sending:
     def new_sender(
         self, post: Post | None = None, context: PageContext | None = None
     ) -> Sender:
-        """A sender to `post` (this front door, unless given), closed when the test
-        ends."""
+        """A sender to `post` (this front door by default), closed as the test ends."""
         sender = Sender(
             "http://127.0.0.1:8780",
             SECRET,
@@ -208,9 +201,8 @@ class Sending:
 
 @pytest.fixture
 def sending(tmp_path):
-    """A database, with the owner's device the tests' items are signed by paired in
-    it (see front_door.item), the owner's page context, the app built, and a sender
-    sending them to a front door faked here."""
+    """A database with the device that signs the tests' items paired in it, the owner's
+    page context, the app built, and a sender to a fake front door."""
     path = tmp_path / "hearth.sqlite3"
     conn = storage.connect(path)
     paired_device(conn)
@@ -277,8 +269,7 @@ def test_the_shell_says_how_many_notes_and_gifts_a_friend_may_leave_as_set(sendi
 
 
 def painted(sending, tmp_path, count):
-    """`count` paintings kept, each with its picture, and a sender that knows where
-    their pictures are: their numbers, and the sender."""
+    """Keep `count` paintings with pictures: their numbers, and a sender for them."""
     folder = tmp_path / "paintings"
     folder.mkdir(exist_ok=True)
     works, numbers = Works(sending.conn), []
@@ -617,8 +608,7 @@ def test_every_turn_names_every_friend_whose_invite_is_revoked(sending):
 
 
 def views_sent(door, person=KEEPER):
-    """Each language and path of the view of `person` (the owner, by default) in
-    each push of data, in turn."""
+    """Each language and path of `person`'s view in each push of data, in turn."""
     return [
         {
             (lang, at)
@@ -722,6 +712,27 @@ def test_who_is_watching_is_kept_for_the_loop_to_ask(sending):
     sending.tick()
     sending.sender.send_round()
     assert sending.sender.watching() == frozenset()
+
+
+def test_a_form_s_answer_goes_after_the_views_it_changed(sending):
+    pushed = []
+
+    def recording(path, body, headers):
+        pushed.append(path)
+        return sending.door(path, body, headers)
+
+    sender = sending.new_sender(recording)
+    sending.door.watching = [KEEPER]
+    for _ in range(2):
+        sender.send_round()
+        sending.tick()
+    given = item({"note": "Hello from the door!"})
+    sending.door.queue.append(given)
+    sender.send_round()
+    # The turn that gives the note, the owner's mailbox made again, then the answer.
+    assert pushed[-3:] == [QUEUE_PATH, DATA_PATH, QUEUE_PATH]
+    assert ("en", "/api/note") in views_sent(sending.door)[-1]
+    assert list(sending.door.turns[-1]) == [given["id"]]
 
 
 # --- Months of earlier letters -------------------------------------------------------
@@ -970,8 +981,7 @@ def test_a_turn_with_an_item_it_cannot_answer_is_not_taken(sending, caplog):
 
 
 def sender_given(sending, *answers):
-    """A sender to a front door that answers each request with the next of
-    `answers` (each its status and body)."""
+    """A sender to a front door answering each request with the next (status, body)."""
     given = iter(answers)
     return sending.new_sender(post=lambda path, body, headers: next(given))
 
@@ -1005,9 +1015,8 @@ def test_nothing_sent_carries_hearth_s_own_form_token(sending):
 
 
 class Answering(BaseHTTPRequestHandler):
-    """Answers a POST with what it was sent, over HTTP/1.1, so the connection stays
-    open; unless the server is `closing`, when it closes it after answering, saying
-    nothing, as a host closes one it has kept a while."""
+    """Echoes a POST over HTTP/1.1, keeping the connection open unless the server is
+    `closing`, when it closes it silently, as a host closes one kept a while."""
 
     protocol_version = "HTTP/1.1"
 

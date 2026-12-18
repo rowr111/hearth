@@ -1,7 +1,6 @@
 """World time: stored in UTC, shown in local time, and asked of a clock so tests can
-move it by hand. The town keeps its own time, faster than real time so visitors find
-the resident awake, standing still while hearth is stopped (see TownClock). A few
-things keep real time: the allowance's day, the weather and times shown to the owner.
+move it. The town keeps its own, faster time; the allowance's day, the weather and
+times shown to the owner keep real time.
 """
 
 from abc import ABC, abstractmethod
@@ -16,8 +15,7 @@ DAY_STARTS_AT = timedelta(hours=4)
 
 
 class Clock(ABC):
-    """Where the time comes from: real time, unless it is the town's (see TownClock),
-    so a moment is the same in the town and in real time."""
+    """Where the time comes from: real time, or the town's (TownClock)."""
 
     @abstractmethod
     def now(self) -> datetime:
@@ -124,9 +122,8 @@ class TownClock(Clock):
         paces: Sequence[Pace] = (),
         stopped_at: datetime | None = None,
     ) -> Self:
-        """The town clock from its saved paces, going on at `pace` from now (from dawn
-        on day 1 if it never ran), and from `stopped_at`, when it last stopped, if
-        saved, so no town time passes while stopped."""
+        """The town clock going on at `pace` after `paces` (from dawn on day 1 if none),
+        and from `stopped_at`, so no town time passes while stopped."""
         now = real.now()
         if not paces:
             first = datetime.combine(TOWN_FIRST_DAY, TOWN_DAWN).astimezone()

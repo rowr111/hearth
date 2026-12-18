@@ -1,8 +1,5 @@
-"""Small happenings: things the resident cannot control, such as an owl in the night.
-
-About MEAN_GAP of town time apart, something small happens, made up by the model or
-picked by weight from content/happenings.toml. It moves some needs, goes in the feed
-and may make a memory; none much like it comes again within REPEAT_WITHIN.
+"""Small happenings the resident cannot control, such as an owl in the night: made up
+by the model or listed in content/happenings.toml, about MEAN_GAP of town time apart.
 """
 
 import random
@@ -49,9 +46,8 @@ class HappeningsError(HearthError):
 
 @dataclass(frozen=True, slots=True)
 class Happening:
-    """`changes` say how much it moves each need (above 0 stronger, below 0 eased),
-    and `memory` how strong a memory it makes. A listed one is picked by `weight`,
-    only at `where` and `when` (empty for any), and only asleep or awake if `asleep`."""
+    """`changes` move each need (above 0 stronger, below 0 eased). A listed one is
+    picked by `weight`, only at `where` and `when` (empty for any) and `asleep`."""
 
     text: str
     changes: Mapping[str, float]
@@ -70,9 +66,8 @@ class Happening:
 
 
 def next_moment(after: datetime, rng: random.Random) -> datetime:
-    """When the next happening comes, after `after`: a random wait, MEAN_GAP on
-    average and never shorter than MIN_GAP, as unforeseeable as can be (each moment
-    as likely as the next to be the one)."""
+    """When the next happening comes: a random wait, MEAN_GAP on average and never
+    shorter than MIN_GAP, each moment as likely as the next."""
     rest = (MEAN_GAP - MIN_GAP).total_seconds()
     return after + MIN_GAP + timedelta(seconds=rng.expovariate(1 / rest))
 

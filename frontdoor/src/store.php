@@ -206,17 +206,19 @@ function enqueue(
 
 /**
  * Queue the owner's search or question: its id, or the same asking's from the last
- * READ_AGAIN_FOR_MS.
+ * READ_AGAIN_FOR_MS, if asked after the device's last form was answered.
  */
 function enqueue_read(\PDO $store, string $kind, string $language, array $fields, string $device): string
 {
     return whole($store, function () use ($store, $kind, $language, $fields, $device): string {
         $asked = $store->prepare(
             "SELECT id FROM queue WHERE method = 'GET' AND kind = ? AND device = ? "
-            . 'AND language = ? AND fields = ? AND asked_at >= ? ORDER BY asked_at DESC LIMIT 1'
+            . 'AND language = ? AND fields = ? AND asked_at >= ? AND asked_at > COALESCE(('
+            . "SELECT MAX(answered_at) FROM queue WHERE device = ? AND method = 'POST'), 0) "
+            . 'ORDER BY asked_at DESC LIMIT 1'
         );
         $json = json_encode((object) $fields, JSON_THROW_ON_ERROR);
-        $asked->execute([$kind, $device, $language, $json, now_ms() - READ_AGAIN_FOR_MS]);
+        $asked->execute([$kind, $device, $language, $json, now_ms() - READ_AGAIN_FOR_MS, $device]);
         $id = $asked->fetchColumn();
         return is_string($id) ? $id : enqueue($store, $kind, OWNER, $language, $fields, 'GET', $device);
     });

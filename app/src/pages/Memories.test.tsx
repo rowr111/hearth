@@ -79,5 +79,5 @@ it("says when there is nothing yet", async () => {
   }));
   inApp(<Memories />, "/memories");
   expect(await screen.findByText("Nothing kept for good yet.")).toBeTruthy();
-  expect(screen.getByText("No memories yet.").tagName).toBe("LI");
+  expect(screen.getByText("No memories yet.").tagName).toBe("P");
 });

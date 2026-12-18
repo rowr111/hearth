@@ -126,6 +126,7 @@ const CLOSED: DaysData = {
   ]),
   board: listed("Noticeboard", [
     {
+      id: 4,
       kind: "wish",
       kindShown: "wish",
       said: { text: "a new spring" },
@@ -269,9 +270,9 @@ it("says when there is nothing yet", async () => {
     screen.getByText("Nothing of its own written today yet.").tagName,
   ).toBe("P");
   expect(screen.getByText("Nothing painted today yet.").tagName).toBe("P");
-  expect(screen.getByText("Nothing played today yet.").tagName).toBe("LI");
+  expect(screen.getByText("Nothing played today yet.").tagName).toBe("P");
   expect(screen.queryByRole("link")).toBeNull();
-  expect(screen.getByText("Nothing yet.").tagName).toBe("LI");
+  expect(screen.getByText("Nothing yet.").tagName).toBe("P");
 });
 
 it("shows what it wrote by title alone, each opening whole in a popup", async () => {

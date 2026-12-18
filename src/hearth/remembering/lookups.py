@@ -1,8 +1,5 @@
-"""Looking things up at the old terminal: what to look up next, and what was found.
-
-Plain code picks the question wondered about longest, then the interest looked up
-longest ago, each waiting LOOK_AGAIN_AFTER; at most MAX_PER_DAY sittings a town day,
-BREATHER apart. What it found is kept, with where, for next time.
+"""Looking things up at the old terminal: what to look up next (questions first, then
+interests, by plain code), and what was found, kept with its sources for next time.
 """
 
 import json
@@ -32,9 +29,7 @@ EARLIER_FINDS = 3
 
 @dataclass(frozen=True, slots=True)
 class Topic:
-    """Something to look up. `key` is internal and never shown: the question's
-    thread id or the interest's id, as text. `text` is the question, or the
-    interest's name."""
+    """Something to look up; `key`, never shown, is its thread or interest id."""
 
     kind: LookupKind
     key: str
@@ -56,8 +51,7 @@ class Source:
 
 @dataclass(frozen=True, slots=True)
 class Lookup:
-    """One sitting at the terminal. `text` is what it found, or None if it found
-    nothing (see `outcome`). `key` is internal and never shown."""
+    """One sitting at the terminal; `text` is what it found, None if nothing."""
 
     at: datetime
     kind: LookupKind
@@ -71,8 +65,7 @@ class Lookup:
 
 
 def what_to_look_up(topic: Topic) -> str:
-    """The topic as something to do there: 'look up "why does moss grow?"', 'look
-    up moths'."""
+    """The topic as something to do there: 'look up moths'."""
     match topic.kind:
         case "question":
             return f'look up "{topic.text}"'
@@ -81,7 +74,7 @@ def what_to_look_up(topic: Topic) -> str:
 
 
 def what_was_looked_up(topic: Topic) -> str:
-    """The same, done: 'looked up "why does moss grow?"', 'looked up moths'."""
+    """The same, done: 'looked up moths'."""
     match topic.kind:
         case "question":
             return f'looked up "{topic.text}"'
@@ -90,8 +83,7 @@ def what_was_looked_up(topic: Topic) -> str:
 
 
 def sites(sources: Sequence[Source], limit: int = 2) -> list[str]:
-    """The sites the sources are on, in a word each ("en.wikipedia.org"), each
-    once, at most `limit` of them."""
+    """The sources' sites ("en.wikipedia.org"), each once, at most `limit`."""
     names = []
     for source in sources:
         host = urlsplit(source.url).hostname or ""
@@ -115,8 +107,7 @@ class Lookups:
         searches: int = 0,
         pages: int = 0,
     ) -> None:
-        """Keep a sitting at the terminal: how it went, what it found, if anything
-        (`text`, given just when it was found), and where."""
+        """Keep a sitting at the terminal: how it went, what it found and where."""
         with transaction(self.conn):
             self.conn.execute(
                 """
@@ -159,8 +150,7 @@ class Lookups:
         threads: Threads | None,
         interests: Interests | None,
     ) -> Topic | None:
-        """What it would look up at `at`, if anything is waiting to be looked up,
-        whether or not it may sit at the terminal now (see due)."""
+        """What it would look up at `at`, if anything waits, due or not."""
         looked = self._last_looked()
         if threads is not None:
             questions = sorted(

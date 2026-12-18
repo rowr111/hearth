@@ -1,6 +1,5 @@
 """What is true for the resident right now, from the database: the conditions moves
-need, what it notices and could look up, and which activities feel stale or it has
-had enough of. The loop's world and the Details page both go by it.
+need, what it notices, and what feels stale. The world and the Details page use it.
 """
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -35,8 +34,7 @@ ENOUGH_IN_A_ROW = 3
 
 
 def stale_on(day: date, growth: Growth, town: Town) -> frozenset[str]:
-    """The labels of the activities that feel stale on `day`: those, other than
-    sleep, it spent more than STALE_AFTER on the day before."""
+    """The labels of the activities that feel stale on `day`."""
     start, end = reflection_span(day - timedelta(days=1))
     sleeping = town.sleep_labels()
     return frozenset(
@@ -47,8 +45,7 @@ def stale_on(day: date, growth: Growth, town: Town) -> frozenset[str]:
 
 
 def had_enough(recent: Sequence[str]) -> frozenset[str]:
-    """The label of the activity it has had enough of for now, if any: the one its
-    last ENOUGH_IN_A_ROW finished activities all were."""
+    """The label of the activity it has had enough of for now, if any."""
     last = list(recent[-ENOUGH_IN_A_ROW:])
     if len(last) == ENOUGH_IN_A_ROW and len(set(last)) == 1:
         return frozenset(last[:1])
@@ -107,8 +104,7 @@ def to_look_up(
     interests: Interests | None,
     now: datetime,
 ) -> Topic | None:
-    """What it could look up at the old terminal now: something waiting to be
-    looked up, if it may sit there now (see lookups)."""
+    """What it could look up at the old terminal now, if it may sit there now."""
     if lookups is None or not lookups.due(now):
         return None
     return lookups.next_topic(now, threads, interests)
@@ -124,9 +120,8 @@ def place_notices(
     mending: Mending | None = None,
     finds: Finds | None = None,
 ) -> list[str]:
-    """What it notices at a place besides its chores: mail waiting and a gift in the
-    hollow, there or in sight; what is pinned, and whether answered; what it could
-    look up (`to_look_up`); and what is on the shelf of half-mended things."""
+    """What it notices at `place` besides its chores; mail waiting and a gift in the
+    hollow are noticed from places in sight of them too."""
     activities = town.activities_in(town.places[place])
     notices = []
     if letters is not None and letters.any_unread():
@@ -185,8 +180,7 @@ def _answered_by(people: int) -> str:
 
 
 def _reads_at(town: Town, place: str, reads: str) -> bool:
-    """Whether something of its is read (`reads`, as an activity names it) at a
-    place: its mail where the mailbox is, the willow's hollow by the stream."""
+    """Whether an activity at `place` reads `reads` ("mail" at the mailbox, say)."""
     activities = town.activities_in(town.places[place])
     return any(activity.reads == reads for activity in activities)
 
@@ -197,8 +191,7 @@ def _in_sight(town: Town, place: str, reads: str) -> list[str]:
 
 
 class Able(Protocol):
-    """What the resident has it in it to do right now, which only its run knows: look
-    things up, read, and paint and make up tunes while the day's allowance allows."""
+    """What only the run knows it can do now, as the day's allowance allows."""
 
     def can_look_up(self) -> bool: ...
 
@@ -210,7 +203,7 @@ class Able(Protocol):
 
 
 class AbleToAll:
-    """Able to do all of it (see Able), for a world with no run behind it."""
+    """Able to do all of it, for a world with no run behind it."""
 
     def can_look_up(self) -> bool:
         return True
@@ -225,23 +218,25 @@ class AbleToAll:
         return True
 
 
+ABLE_TO_ALL = AbleToAll()
+
+
 class Situation:
-    """What is true for the resident right now, from `records` (without a table, what
-    it would say is not true), `able`, the `weather` now and its `needs`."""
+    """What is true for the resident now; what a missing table would say is not true."""
 
     def __init__(
         self,
         town: Town,
         clock: Clock,
         records: Records,
-        able: Able | None = None,
+        able: Able = ABLE_TO_ALL,
         weather: Callable[[], Weather | None] = lambda: None,
         needs: Needs | None = None,
     ) -> None:
         self.town = town
         self.clock = clock
         self.records = records
-        self.able = able if able is not None else AbleToAll()
+        self.able = able
         self._weather = weather
         self.needs = needs
         # Whether the diary has an entry from an earlier day (once true, always).
@@ -299,8 +294,7 @@ class Situation:
         return chores.states(self.clock.now()) if chores is not None else {}
 
     def stale(self) -> frozenset[str]:
-        """The labels of the activities that feel stale today, after yesterday (see
-        stale_on)."""
+        """The labels of the activities that feel stale today."""
         growth = self.records.growth
         if growth is None:
             return frozenset()
@@ -310,8 +304,7 @@ class Situation:
         return self._stale_on[1]
 
     def enough(self) -> frozenset[str]:
-        """The label of the activity it has had enough of for now, if any (see
-        had_enough)."""
+        """The activity it has had enough of for now, if any."""
         return had_enough(self.needs.recent) if self.needs is not None else frozenset()
 
     def notices(self, place: str) -> Sequence[str]:

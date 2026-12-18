@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -8,7 +9,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TOWN_CARDS, tunePath } from "../asking/api";
 import { door, putOn } from "../sound/town";
-import { fakeHearth, inApp, wait } from "../testing/testing";
+import { CARDS } from "../testing/cards";
+import { fakeHearth, inApp, setHidden, wait } from "../testing/testing";
 import { drawableTown, TOWN_WORDS, townMap, townState } from "../testing/town";
 import { tuneNotes } from "../testing/works";
 import type { Art, Drawn, TownState } from "./canvas/types";
@@ -49,6 +51,20 @@ function toggle() {
 
 function viewToggle() {
   return document.getElementById("view-toggle") as HTMLButtonElement;
+}
+
+// An answer hearth gives only once `answer` is called; and a little real time, for
+// what it sets off to finish.
+function later() {
+  let answer: (said: unknown) => void = () => {};
+  const coming = new Promise((done) => {
+    answer = done;
+  });
+  return { coming, answer: (said: unknown) => answer(said) };
+}
+
+async function settle() {
+  await act(() => new Promise((done) => setTimeout(done, 50)));
 }
 
 it("keeps the town's frame unseen until there is a town to draw in it", () => {
@@ -103,11 +119,37 @@ it("shows no hints until there is a town to show them on", () => {
   expect(toggle().hidden).toBe(true);
 });
 
+it("draws the town at once when it is shown again, its art and map asked for once", async () => {
+  town();
+  render(<TownView words={TOWN_WORDS} />);
+  await screen.findByRole("button", { name: "Show what can be clicked" });
+  cleanup();
+  render(<TownView words={TOWN_WORDS} />);
+  expect(document.querySelector(".frame")?.className).toBe("frame");
+  const paths = vi.mocked(fetch).mock.calls.map(([path]) => path);
+  expect(paths.filter((path) => path === "/api/town/art")).toHaveLength(1);
+  expect(paths.filter((path) => path === "/api/town/map")).toHaveLength(1);
+});
+
 it("puts on the tune it chose from the jukebox, by its number, once its notes come", async () => {
   const listening = townState({ jukebox: { tune: 7, from: 1000 } });
   town({ [tunePath(7)]: tuneNotes() }, () => listening);
   render(<TownView words={TOWN_WORDS} />);
   await vi.waitFor(() => expect(putOn).toHaveBeenCalledExactlyOnceWith(7));
+});
+
+it("puts on no tune from the jukebox whose notes come after the town is gone", async () => {
+  const notes = later();
+  const listening = townState({ jukebox: { tune: 8, from: 1000 } });
+  town({ [tunePath(8)]: notes.coming }, () => listening);
+  render(<TownView words={TOWN_WORDS} />);
+  await vi.waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(tunePath(8), expect.anything()),
+  );
+  cleanup();
+  notes.answer(tuneNotes());
+  await settle();
+  expect(putOn).not.toHaveBeenCalled();
 });
 
 it("shows every ? again with the ? on the frame, those clicked before too", async () => {
@@ -155,6 +197,23 @@ describe("going in and out", () => {
     expect(door).toHaveBeenCalledTimes(2);
   });
 
+  it("plays no door for a move made while the tab was hidden", async () => {
+    let told = townState();
+    town({ "/api/town/map": HOUSES }, () => told);
+    render(<TownView words={TOWN_WORDS} />);
+    await wait(0);
+    await setHidden(true);
+    told = townState({ inside: "home" });
+    await setHidden(false);
+    await wait(STATE_EVERY_MS);
+    expect(viewToggle().textContent).toBe(TOWN_WORDS.outside);
+    expect(door).not.toHaveBeenCalled();
+    // A move seen as it happens plays it, as ever.
+    told = townState();
+    await wait(STATE_EVERY_MS);
+    expect(door).toHaveBeenCalledOnce();
+  });
+
   it("keeps the town shown once it is chosen, though the resident goes into another room", async () => {
     let told = townState({ inside: "home" });
     town({ "/api/town/map": HOUSES }, () => told);
@@ -189,12 +248,13 @@ const MAIL = {
 };
 
 // The street, once it is drawn: its canvas, sized then to its two tiles across.
-async function streetDrawn() {
+// Its cards as given.
+async function streetDrawn(cards: unknown = { mail: MAIL }) {
   drawableTown();
   town({
     "/api/town/art": { ...ART, objects: { mailbox: TILE, den: TILE } },
     "/api/town/map": STREET,
-    [TOWN_CARDS]: { mail: MAIL },
+    [TOWN_CARDS]: cards,
   });
   inApp(<TownView words={TOWN_WORDS} />);
   const canvas = document.getElementById("town") as HTMLCanvasElement;
@@ -220,6 +280,90 @@ it("opens the card of what is clicked, and closes it at a click on nothing", asy
   expect(card.hidden).toBe(false);
   clickAt(canvas, 10, 40);
   expect(card.hidden).toBe(true);
+});
+
+it("opens no card asked for before a click on nothing", async () => {
+  const cards = later();
+  const canvas = await streetDrawn(cards.coming);
+  clickAt(canvas, 10, 10);
+  clickAt(canvas, 10, 40);
+  cards.answer({ mail: MAIL });
+  await settle();
+  expect((document.getElementById("town-card") as HTMLElement).hidden).toBe(
+    true,
+  );
+});
+
+it("marks as seen the pins the noticeboard's card shows", async () => {
+  drawableTown();
+  town(
+    {
+      "/api/town/art": { ...ART, objects: { noticeboard: TILE } },
+      "/api/town/map": townMap({
+        width: 2,
+        height: 2,
+        objects: [{ name: "noticeboard", x: 0, y: 0, card: "board" }],
+      }),
+      [TOWN_CARDS]: { board: CARDS.board },
+    },
+    // One pinned since the cards were made.
+    () => townState({ pins: [3, 4, 9] }),
+  );
+  inApp(<TownView words={TOWN_WORDS} />);
+  const canvas = document.getElementById("town") as HTMLCanvasElement;
+  await vi.waitFor(() => expect(canvas.width).toBe(64));
+  clickAt(canvas, 10, 10);
+  await screen.findByText(CARDS.board.title);
+  const seen = window.localStorage.getItem("hearth seen pins");
+  expect(JSON.parse(seen ?? "null")).toEqual([3, 4]);
+});
+
+it("sizes the canvas, and moves an open card, anew as the screen's pixel ratio changes", async () => {
+  drawableTown();
+  town({
+    "/api/town/art": { ...ART, objects: { mailbox: TILE } },
+    "/api/town/map": townMap({
+      width: 2,
+      height: 2,
+      objects: [{ name: "mailbox", x: 0, y: 1, card: "mail" }],
+    }),
+    [TOWN_CARDS]: { mail: MAIL },
+  });
+  inApp(<TownView words={TOWN_WORDS} />);
+  const canvas = document.getElementById("town") as HTMLCanvasElement;
+  await vi.waitFor(() => expect(canvas.width).toBe(64));
+  expect(canvas.style.width).toBe("64px");
+  clickAt(canvas, 10, 40);
+  const card = document.getElementById("town-card") as HTMLElement;
+  await within(card).findByText(MAIL.title);
+  expect(card.style.top).toBe("32px");
+  // Zoomed to 200 percent: the same pixels, half the size on the page.
+  vi.stubGlobal("devicePixelRatio", 2);
+  await vi.waitFor(() => expect(canvas.style.width).toBe("32px"));
+  expect(canvas.width).toBe(64);
+  expect(card.style.top).toBe("16px");
+});
+
+it("has a popup on the page only while it is open", async () => {
+  drawableTown();
+  town({
+    "/api/town/art": { ...ART, objects: { jukebox: TILE } },
+    "/api/town/map": townMap({
+      width: 2,
+      height: 2,
+      objects: [{ name: "jukebox", x: 0, y: 0, card: "jukebox" }],
+    }),
+    [TOWN_CARDS]: { jukebox: CARDS.jukebox },
+  });
+  inApp(<TownView words={TOWN_WORDS} />);
+  const canvas = document.getElementById("town") as HTMLCanvasElement;
+  await vi.waitFor(() => expect(canvas.width).toBe(64));
+  expect(document.querySelector("dialog")).toBeNull();
+  clickAt(canvas, 10, 10);
+  const title = CARDS.jukebox.title;
+  expect(await screen.findByRole("heading", { name: title })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: CARDS.jukebox.close }));
+  expect(document.querySelector("dialog")).toBeNull();
 });
 
 it("shows a building's room when it is clicked", async () => {

@@ -1,9 +1,5 @@
-"""The town the app's data tests look at (tests/site/api), seeded through the real
-stores: its places, the moment it is, the resident and a day of its, a model with
-prices of its own; small ways to seed it; and a way to read every piece of text in
-what comes back. And for the pages' actions: a test's connection seeing what one
-wrote, and why one refused. The towns themselves, before anything has happened and
-after a turn, are those tests' fixtures (see their conftest)."""
+"""What tests/site/api share: the town their fixtures seed through the real stores
+(see their conftest), small ways to seed it, and helpers to read what comes back."""
 
 from contextlib import closing
 from dataclasses import replace
@@ -53,8 +49,7 @@ def in_japanese(context):
 
 
 def at_the_door(context, friend):
-    """The view of `friend`, logged in at the front door, as hearth sends it them:
-    without hearth's own page's form token."""
+    """`friend`'s view at the front door, as hearth sends it: with no form token."""
     return replace(context, viewer=Viewer.at_front_door(friend.id), token="")
 
 

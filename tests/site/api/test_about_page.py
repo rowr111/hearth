@@ -1,10 +1,5 @@
-"""The About page's data (see api.about): its questions in order, each with its
-answer's paragraphs in parts, a link among them, to who the resident is now; how
-one becomes a friend, and how many notes and gifts a friend may leave in any 24
-hours of real time; that it looks things up on the web, only where it can; how long a
-town day takes here, and where its weather is from, named in the page's language
-if the owner has; and the sentence pointing friends to how logging in works; in
-each language."""
+"""The About page's data (see api.about): its questions in order and their answers,
+in each language."""
 
 from dataclasses import replace
 

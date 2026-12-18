@@ -159,8 +159,8 @@ type Shown<T> =
   | { show: (item: T) => ReactNode; each?: never }
   | { each: (item: T) => ReactElement; show?: never };
 
-// A section that lists things: its heading, its list (with what to say when there
-// is nothing in it, if anything), and what follows the list (`children`).
+// A section that lists things: its heading, its list (see List), and what follows
+// the list (`children`).
 export function ListedSection<T>({
   className,
   listed,
@@ -174,24 +174,57 @@ export function ListedSection<T>({
   return (
     <section className={className}>
       <h2>{listed.heading}</h2>
-      <ul>
-        <Items items={listed.items} nothing={listed.nothing} {...shown} />
-      </ul>
+      <List items={listed.items} nothing={listed.nothing} {...shown} />
       {children}
     </section>
   );
 }
 
-// List items, each shown as `shown` says, or, when there is nothing to list, what
-// to say instead (`nothing`), if anything.
-export function Items<T>({
+// Things laid out by `children`, or, with none, a line saying so (`nothing`), if
+// anything.
+export function ListOr<T>({
   items,
   nothing,
-  ...shown
-}: { items: T[]; nothing?: string } & Shown<T>) {
+  children,
+}: {
+  items: T[];
+  nothing?: string;
+  children: (items: T[]) => ReactNode;
+}) {
   if (!items.length) {
-    return nothing ? <li>{nothing}</li> : null;
+    return nothing ? <p>{nothing}</p> : null;
   }
+  return children(items);
+}
+
+// A list, numbered if `ordered`, each thing an item of it (see Shown), or a line
+// saying there is nothing (see ListOr).
+export function List<T>({
+  items,
+  nothing,
+  ordered,
+  className,
+  ...shown
+}: {
+  items: T[];
+  nothing?: string;
+  ordered?: boolean;
+  className?: string;
+} & Shown<T>) {
+  const Tag = ordered ? "ol" : "ul";
+  return (
+    <ListOr items={items} nothing={nothing}>
+      {(listed) => (
+        <Tag className={className}>
+          <Items items={listed} {...shown} />
+        </Tag>
+      )}
+    </ListOr>
+  );
+}
+
+// List items, each shown as `shown` says.
+function Items<T>({ items, ...shown }: { items: T[] } & Shown<T>) {
   if (shown.each) {
     return items.map((item) => shown.each(item));
   }
@@ -233,15 +266,15 @@ export function ThoughtList({
   nothing?: string;
 }) {
   return (
-    <ol className="thoughts">
-      <Items
-        items={thoughts}
-        nothing={nothing}
-        each={(thought) => (
-          <ThoughtItem key={thought.at.datetime} thought={thought} />
-        )}
-      />
-    </ol>
+    <List
+      items={thoughts}
+      nothing={nothing}
+      ordered
+      className="thoughts"
+      each={(thought) => (
+        <ThoughtItem key={thought.at.datetime} thought={thought} />
+      )}
+    />
   );
 }
 
@@ -256,13 +289,13 @@ export function FeedList({
   className?: string;
 }) {
   return (
-    <ol className={className}>
-      <Items
-        items={lines}
-        nothing={nothing}
-        each={(line) => <FeedItem key={line.id} line={line} />}
-      />
-    </ol>
+    <List
+      items={lines}
+      nothing={nothing}
+      ordered
+      className={className}
+      each={(line) => <FeedItem key={line.id} line={line} />}
+    />
   );
 }
 
@@ -354,10 +387,14 @@ export function Question({
   );
 }
 
-// What hearth said to a form: that it is done, or why it would not.
+// What hearth said to a form: that it is done, or why it would not; or that it is
+// sent, waiting for hearth.
 export function FormOutcome({ outcome }: { outcome: Outcome }) {
   if ("said" in outcome) {
     return <p className="sent">{outcome.said}</p>;
+  }
+  if ("waiting" in outcome) {
+    return <p className="sent">{outcome.waiting}</p>;
   }
   return (
     <p className="refused">

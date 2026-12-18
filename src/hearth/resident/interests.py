@@ -1,14 +1,6 @@
-"""What the resident is into ("moths", "old clocks"), on a ladder moved by its feeds:
-
-- spark: new; curious if fed on SPARK_NIGHTS nights within SPARK_WITHIN, else out;
-- curious: given, or a spark fed again;
-- hobby: fed on HOBBY_NIGHTS nights within HOBBY_WITHIN;
-- mastered: a hobby with MASTERED_WORKS works gone out, kept for good;
-- fading: unfed for FADING_AFTER, or set fading when too tired;
-- dropped: unfed for DROPPED_AFTER, or FADED_DROPPED_AFTER after fading.
-
-Feeds that do not lift its mood stop counting; at most MAX_INTERESTS are held (fewer
-when tired), no word runs through too many, and none is deleted.
+"""What the resident is into ("moths", "old clocks"), moved by its feeds from a spark
+to curious, a hobby and mastered, or to fading and dropped. Feeds that do not lift its
+mood stop counting; at most MAX_INTERESTS are held, and none is deleted.
 """
 
 import sqlite3
@@ -36,10 +28,13 @@ from hearth.words import line_within, one_line
 MAX_INTERESTS = 5
 MAX_NAME_CHARS = 40
 
+# A spark catches if fed on SPARK_NIGHTS nights within SPARK_WITHIN, else it goes out.
 SPARK_NIGHTS = 2
 SPARK_WITHIN = timedelta(days=3)
+# A hobby is fed on HOBBY_NIGHTS nights within HOBBY_WITHIN.
 HOBBY_NIGHTS = 5
 HOBBY_WITHIN = timedelta(days=14)
+# Unfed this long, it fades, and then it drops.
 FADING_AFTER = timedelta(days=7)
 DROPPED_AFTER = timedelta(days=30)
 
@@ -64,22 +59,23 @@ type Stage = Literal["spark", "curious", "hobby", "mastered", "fading"]
 
 @dataclass(frozen=True, slots=True)
 class Interest:
-    """An interest on a given day: the nights it was `first_fed` (a spark has
-    SPARK_WITHIN from then to catch) and `last_fed`; `recent_nights` fed within
-    HOBBY_WITHIN (lifting feeds only, while `unfulfilling`); `faded_on`, set fading
-    when tired, unfed since; `caught`, False for a spark not fed again. `id` is
-    internal, never shown."""
+    """An interest on a given day."""
 
+    # Internal, never shown.
     id: int
     name: str
     given: bool
     formed_at: datetime
     last_fed: date | None
+    # Nights fed within HOBBY_WITHIN (lifting feeds only, while unfulfilling).
     recent_nights: int
     stage: Stage
     unfulfilling: bool = False
+    # The night it was set fading, tired, and unfed since.
     faded_on: date | None = None
+    # False for a spark not fed again.
     caught: bool = True
+    # A spark has SPARK_WITHIN from then to catch.
     first_fed: date | None = None
     mastered: bool = False
 
@@ -100,9 +96,8 @@ class Interest:
 
 @dataclass(frozen=True, slots=True)
 class ProposedInterest:
-    """An interest the day fed, with the quote that shows it. `interest_id` is the
-    interest it fed, or None for a new one, and `activity` the label of the day's
-    activity that fed it, if one did."""
+    """An interest the day fed, with its quote; `interest_id` is None for a new one, and
+    `activity` is the label of the activity that fed it, if any."""
 
     name: str
     evidence: str
@@ -112,8 +107,7 @@ class ProposedInterest:
 
 @dataclass(frozen=True, slots=True)
 class FormerInterest:
-    """Something it used to be into, and when it stopped, and whether it had
-    mastered it."""
+    """Something it used to be into."""
 
     name: str
     formed_at: datetime
@@ -123,9 +117,7 @@ class FormerInterest:
 
 @dataclass(frozen=True, slots=True)
 class InterestChanges:
-    """What a night's reflection changed: interests new tonight, sparks that have
-    just caught (become curious), ones that have just become hobbies, ones that have
-    just become unfulfilling, and ones let go of."""
+    """What a night's reflection changed; `caught` are sparks just become curious."""
 
     new: tuple[Interest, ...] = ()
     caught: tuple[Interest, ...] = ()
@@ -144,14 +136,12 @@ class Fadings:
 
 class Interests:
     def __init__(self, conn: sqlite3.Connection, names: Collection[str] = ()) -> None:
-        """`names` (the resident's own, the Keeper's) never count toward the
-        fixation ceiling."""
+        """`names` (its own, the Keeper's) never count toward the fixation ceiling."""
         self.conn = conn
         self.names = names
 
     def active(self, day: date) -> list[Interest]:
-        """The interests held now, oldest first, as they stand on `day` (a reflection
-        day)."""
+        """The interests held, oldest first, as they stand on reflection day `day`."""
         rows = self.conn.execute(
             """
             SELECT id, name, given, formed_at, faded_on, mastered_at FROM interests
@@ -161,8 +151,7 @@ class Interests:
         return [self._as_of(row, day) for row in rows]
 
     def seed(self, names: Sequence[str], at: datetime) -> list[str]:
-        """Give the resident interests to start with, from its identity file: each
-        one it has never had, while there is room. Returns the names given."""
+        """Give it starting interests it never had, while there is room: those given."""
         given = []
         with transaction(self.conn):
             for name in names:
@@ -172,10 +161,7 @@ class Interests:
                     self.conn, "interests", "lower(name) = lower(?)", (words,)
                 )
                 if words and not known and held < MAX_INTERESTS:
-                    self.conn.execute(
-                        "INSERT INTO interests (name, given, formed_at) VALUES (?, 1, ?)",
-                        (words, db_time(at)),
-                    )
+                    self._add(words, at, given=True)
                     given.append(words)
         return given
 
@@ -189,18 +175,14 @@ class Interests:
         cap: int = MAX_INTERESTS,
         lifts: Mapping[str, float] | None = None,
     ) -> InterestChanges:
-        """Apply a night's reflection on `day`: let go of the interests it named, then
-        feed each one `day_texts` bears out, adding new ones while there is room and
-        under `cap` not fading; `lifts` is how much each activity lifted its mood."""
+        """Let go of those named, then feed each `day_texts` bears out, adding new ones
+        within room and `cap`; `lifts` is how much each activity lifted its mood."""
         before = {interest.id: interest for interest in self.active(day)}
         lifts = lifts or {}
-        dropped = []
         with transaction(self.conn):
-            for interest_id in dict.fromkeys(let_go):
-                interest = before.pop(interest_id, None)
-                if interest is not None:
-                    self._drop(interest.id, at)
-                    dropped.append(interest)
+            dropped = [before.pop(i) for i in dict.fromkeys(let_go) if i in before]
+            for interest in dropped:
+                self._drop(interest.id, at)
             held = {interest.id: interest.name for interest in before.values()}
             kept_up = sum(1 for i in before.values() if i.stage != "fading")
             new_ids = []
@@ -215,56 +197,14 @@ class Interests:
                         self._feed(item.interest_id, day, evidence, activity, lift)
                     continue
                 name = line_within(item.name, MAX_NAME_CHARS)
-                if (
-                    name is not None
-                    and len(held) < MAX_INTERESTS
-                    and kept_up < cap
-                    and not any(same_words(name, other) for other in held.values())
-                    and over_ceiling(name, held.values(), LINE_CEILING, self.names)
-                    is None
-                ):
-                    [(interest_id,)] = self.conn.execute(
-                        """
-                        INSERT INTO interests (name, given, formed_at)
-                        VALUES (?, 0, ?) RETURNING id
-                        """,
-                        (name, db_time(at)),
-                    ).fetchall()
+                if name is not None and kept_up < cap and self._may_add(name, held):
+                    interest_id = self._add(name, at)
                     self._feed(interest_id, day, evidence, activity, lift)
                     held[interest_id] = name
                     kept_up += 1
                     new_ids.append(interest_id)
         after = {interest.id: interest for interest in self.active(day)}
-        was = {
-            interest.id: before[interest.id]
-            for interest in after.values()
-            if interest.id in before
-        }
-        return InterestChanges(
-            new=tuple(after[i] for i in new_ids if i in after),
-            caught=tuple(
-                interest
-                for interest in after.values()
-                if interest.id in was
-                and was[interest.id].stage == "spark"
-                and interest.stage in ("curious", "hobby")
-            ),
-            hobbies=tuple(
-                interest
-                for interest in after.values()
-                if interest.stage == "hobby"
-                and interest.id in was
-                and was[interest.id].stage != "hobby"
-            ),
-            unfulfilling=tuple(
-                interest
-                for interest in after.values()
-                if interest.unfulfilling
-                and interest.id in was
-                and not was[interest.id].unfulfilling
-            ),
-            let_go=tuple(dropped),
-        )
+        return _changed(before, after, new_ids, dropped)
 
     def nights_fed(self, interest_id: int, first: date, last: date) -> set[date]:
         """The nights from `first` to `last` that fed an interest."""
@@ -295,9 +235,7 @@ class Interests:
     def master(
         self, day: date, at: datetime, works_out: Callable[[int], int]
     ) -> list[Interest]:
-        """As of `day`, master every hobby with at least MASTERED_WORKS works about
-        it gone out into the world, as `works_out` counts them by the interest's
-        id. Returns those mastered now."""
+        """Master each hobby with MASTERED_WORKS works gone out: those mastered now."""
         ready = [
             interest
             for interest in self.active(day)
@@ -312,9 +250,8 @@ class Interests:
         return [interest for interest in self.active(day) if interest.id in mastered]
 
     def fade(self, day: date, at: datetime) -> Fadings:
-        """As of `day`, put out sparks not fed again within SPARK_WITHIN, and drop what
-        nothing fed for DROPPED_AFTER (half while unfulfilling), or FADED_DROPPED_AFTER
-        since set fading; each MASTERED_SLOWER times as long once mastered."""
+        """Put out sparks not caught within SPARK_WITHIN, and drop those unfed too long
+        (as _waits says)."""
         dropped, went_out = [], []
         for interest in self.active(day):
             if not interest.caught:
@@ -340,9 +277,7 @@ class Interests:
         return Fadings(dropped=tuple(dropped), went_out=tuple(went_out))
 
     def hold_to(self, cap: int, day: date) -> list[Interest]:
-        """Keep up at most `cap` interests on `day`, setting the weakest of the rest
-        fading: sparks first, then the least fed lately, then the longest unfed, a
-        mastered one last. Returns the ones set fading."""
+        """Keep up at most `cap`, setting the weakest fading: those set fading."""
         kept_up = [i for i in self.active(day) if i.stage != "fading"]
         weakest_first = sorted(
             kept_up,
@@ -436,8 +371,7 @@ class Interests:
         activity: str | None = None,
         lift: float | None = None,
     ) -> None:
-        """Feed an interest on `day`, which also brings it back if it was set
-        fading for being too tired."""
+        """Feed an interest on `day`, bringing it back if set fading when tired."""
         self.conn.execute(
             """
             INSERT OR IGNORE INTO interest_feeds (interest, day, evidence, activity, lift)
@@ -449,6 +383,24 @@ class Interests:
             "UPDATE interests SET faded_on = NULL WHERE id = ?", (interest_id,)
         )
 
+    def _may_add(self, name: str, held: Mapping[int, str]) -> bool:
+        """Whether there is room for `name`, new words, under LINE_CEILING."""
+        return (
+            len(held) < MAX_INTERESTS
+            and not any(same_words(name, other) for other in held.values())
+            and over_ceiling(name, held.values(), LINE_CEILING, self.names) is None
+        )
+
+    def _add(self, name: str, at: datetime, given: bool = False) -> int:
+        [(interest_id,)] = self.conn.execute(
+            """
+            INSERT INTO interests (name, given, formed_at)
+            VALUES (?, ?, ?) RETURNING id
+            """,
+            (name, given, db_time(at)),
+        ).fetchall()
+        return interest_id
+
     def _drop(self, interest_id: int, at: datetime) -> None:
         self.conn.execute(
             "UPDATE interests SET dropped_at = ? WHERE id = ?",
@@ -456,12 +408,36 @@ class Interests:
         )
 
 
+def _changed(
+    before: Mapping[int, Interest],
+    after: Mapping[int, Interest],
+    new_ids: Sequence[int],
+    dropped: Sequence[Interest],
+) -> InterestChanges:
+    """What a night changed, from the interests held `before` and `after` it."""
+    pairs = [(before[now.id], now) for now in after.values() if now.id in before]
+    return InterestChanges(
+        new=tuple(after[i] for i in new_ids if i in after),
+        caught=tuple(
+            now
+            for was, now in pairs
+            if was.stage == "spark" and now.stage in ("curious", "hobby")
+        ),
+        hobbies=tuple(
+            now for was, now in pairs if was.stage != "hobby" and now.stage == "hobby"
+        ),
+        unfulfilling=tuple(
+            now for was, now in pairs if now.unfulfilling and not was.unfulfilling
+        ),
+        let_go=tuple(dropped),
+    )
+
+
 def _waits(
     unfulfilling: bool, mastered: bool
 ) -> tuple[timedelta, timedelta, timedelta]:
-    """How long an interest waits, unfed, before it fades, and before it drops,
-    and how long after it was set fading for being too tired it drops: half the
-    time while it is unfulfilling, MASTERED_SLOWER times the time once mastered."""
+    """How long an unfed interest waits to fade, to drop, and to drop once set fading
+    when tired; shorter while unfulfilling, MASTERED_SLOWER times longer mastered."""
     if unfulfilling:
         fading, dropped = UNFULFILLING_FADING_AFTER, UNFULFILLING_DROPPED_AFTER
     else:
@@ -471,7 +447,6 @@ def _waits(
 
 
 def _quiet_from(last_fed: date | None, formed_at: datetime) -> date:
-    """The day since which nothing has fed an interest: the night it was last fed,
-    or else the town day it formed on (days begin at 4 am), from which its quiet
-    time counts until something feeds it."""
+    """The day its quiet time counts from: the night it was last fed, or else the town
+    day it formed on (days begin at 4 am)."""
     return last_fed or reflection_day(formed_at)

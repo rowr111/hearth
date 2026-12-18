@@ -1,7 +1,5 @@
-"""The daily spending allowance: each call's cost, from its tokens at the rates in
-models/models.toml and its web searches, adds to today's total (by local date), kept
-with the saved state. At the allowance the mind stops calling until the next day; the
-writing model and translating the pages may use only a share of it.
+"""The daily spending allowance: each call's cost adds to today's total (by local
+date). At the allowance the calls stop until the next day.
 """
 
 import logging
@@ -43,9 +41,8 @@ class Usage:
 
 @dataclass(frozen=True, slots=True)
 class Prices:
-    """What every model costs by name (`rates`), what a web search costs, and which
-    model writes, which may use only WRITING_SHARE of the allowance. With `free` (a
-    provider run on one's own machine), every model costs nothing, listed or not."""
+    """What each model and web search costs. The `writing_model` may use only
+    WRITING_SHARE of the allowance; with `free` (a model run locally) nothing costs."""
 
     rates: Mapping[str, Rates]
     search: float = 0.0
@@ -77,8 +74,7 @@ UNPRICED = Prices({})
 
 
 class Budget:
-    """`prices` are needed to record calls, and to tell the writing model's share;
-    a budget without them (UNPRICED) can still say what has been spent."""
+    """Today's spending; without `prices` it can only say what has been spent."""
 
     def __init__(
         self,
@@ -105,8 +101,7 @@ class Budget:
         return self.allowance_usd * TRANSLATING_SHARE
 
     def allows_translating(self, model: str) -> bool:
-        """Whether a call to translate the pages is still within both its own share
-        of today's allowance and the allowance itself."""
+        """Whether translating the pages is within both its share and the allowance."""
         under_share = self.translating_today() < self.translating_ceiling()
         return under_share and self.allows(model)
 
@@ -126,12 +121,10 @@ class Budget:
         return self.spent_today() < self.allowance_usd * share
 
     def knows(self, model: str) -> bool:
-        """Whether this model's price is known."""
         return self.prices.knows(model)
 
     def record(self, model: str, usage: Usage, translating: bool = False) -> float:
-        """Add one call's cost to today's total, and to translating's too if it
-        was `translating`, save it, and return the cost."""
+        """Add a call's cost to today's total, and save it; returns the cost."""
         spent = self.prices.cost(model, usage)
         today = self._today()
         self._spending = replace(
@@ -158,8 +151,7 @@ class Budget:
         return spent
 
     def _today(self) -> Spending:
-        """What has been spent today (by local date): nothing yet if the spending
-        last saved was on an earlier day."""
+        """Today's spending by local date; a fresh one on a new day."""
         today = to_local(self.clock.now()).date()
         spending = self._spending
         if spending is None or spending.day != today:

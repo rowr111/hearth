@@ -6,8 +6,9 @@ import { fakeHearth, inApp } from "../testing/testing";
 import {
   AskedPage,
   Fold,
-  Items,
+  List,
   ListedSection,
+  ListOr,
   Page,
   Question,
   Sentence,
@@ -15,46 +16,51 @@ import {
   ToPage,
 } from "./shown";
 
-it("lists things each in an item of its own, or says there is nothing", () => {
+it("lists things each in an item of its own, or says in a line there is nothing", () => {
   const { container, rerender } = render(
-    <ul>
-      <Items items={["moss", "fern"]} show={(name) => <b>{name}</b>} />
-    </ul>,
+    <List items={["moss", "fern"]} show={(name) => <b>{name}</b>} />,
   );
   expect(container.innerHTML).toBe(
     "<ul><li><b>moss</b></li><li><b>fern</b></li></ul>",
   );
-  rerender(
-    <ul>
-      <Items items={[]} nothing="Nothing yet." show={(name) => name} />
-    </ul>,
-  );
-  expect(container.innerHTML).toBe("<ul><li>Nothing yet.</li></ul>");
+  rerender(<List items={[]} nothing="Nothing yet." show={(name) => name} />);
+  expect(container.innerHTML).toBe("<p>Nothing yet.</p>");
   // Without word of what to say, nothing at all.
-  rerender(
-    <ul>
-      <Items items={[]} show={(name) => name} />
-    </ul>,
-  );
-  expect(container.innerHTML).toBe("<ul></ul>");
+  rerender(<List items={[]} show={(name) => name} />);
+  expect(container.innerHTML).toBe("");
 });
 
-it("lists things that make their own item as they make it", () => {
+it("lists things that make their own item as they make it, numbered if asked", () => {
   const { container } = render(
-    <ol>
-      <Items
-        items={[{ id: 1, said: "a robin sang" }]}
-        each={(line) => (
-          <li key={line.id} className="reply">
-            {line.said}
-          </li>
-        )}
-      />
-    </ol>,
+    <List
+      items={[{ id: 1, said: "a robin sang" }]}
+      ordered
+      className="feed"
+      each={(line) => (
+        <li key={line.id} className="reply">
+          {line.said}
+        </li>
+      )}
+    />,
   );
   expect(container.innerHTML).toBe(
-    '<ol><li class="reply">a robin sang</li></ol>',
+    '<ol class="feed"><li class="reply">a robin sang</li></ol>',
   );
+});
+
+it("lays out things its own way, or says in a line there is nothing", () => {
+  const { container, rerender } = render(
+    <ListOr items={["moss"]} nothing="Nothing yet.">
+      {(names) => <div>{names.join(", ")}</div>}
+    </ListOr>,
+  );
+  expect(container.innerHTML).toBe("<div>moss</div>");
+  rerender(
+    <ListOr items={[]} nothing="Nothing yet.">
+      {() => <div>never</div>}
+    </ListOr>,
+  );
+  expect(container.innerHTML).toBe("<p>Nothing yet.</p>");
 });
 
 it("shows what follows a section's list after it, in the section", () => {

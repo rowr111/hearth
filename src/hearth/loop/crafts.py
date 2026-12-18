@@ -1,5 +1,5 @@
-"""The resident's crafts (see resident.crafts, practice and knowhow): its goes, notes
-and tips, and the crafts of its own it asks to learn, sets aside or takes up again."""
+"""The resident's crafts: its goes, notes and tips, and the crafts it asks to learn,
+sets aside or takes up again."""
 
 import logging
 from collections.abc import Sequence
@@ -11,8 +11,8 @@ from hearth.resident.crafts import Craft, Crafts, PracticeNote
 from hearth.resident.knowhow import KnowHow
 from hearth.resident.practice import RUST_AFTER, Practice, climbed
 from hearth.storage import transaction
-from hearth.thinking.reflection import ReflectionContext
-from hearth.thinking.reflection_answer import Reflection
+from hearth.thinking.night.reflection import ReflectionContext
+from hearth.thinking.night.reflection_answer import Reflection
 from hearth.thinking.writer import PracticeContext, Writer
 from hearth.town.clock import day_start
 from hearth.town.moves import MAKINGS, Activity
@@ -40,9 +40,7 @@ class Crafting:
         know_how: KnowHow | None = None,
         writer: Writer | None = None,
     ) -> None:
-        """`crafts` keeps the crafts of its own and its notes on its goes, which
-        `writer` writes, `practice` how it stands at its crafts, and `know_how` what
-        it has worked out about them."""
+        """`crafts` keeps its own crafts and the notes `writer` writes on its goes."""
         self.life = life
         self.crafts = crafts
         self.practice = practice
@@ -65,8 +63,7 @@ class Crafting:
         )
 
     def hear_answers(self, now: datetime) -> bool:
-        """Hear the owner's answers to its asks, each once: what it makes of one and
-        that it was told go in together. Returns True if it heard any."""
+        """Hear the owner's answers to its asks, each once: True if it heard any."""
         if self.crafts is None:
             return False
         heard = self.crafts.untold()
@@ -97,9 +94,8 @@ class Crafting:
     def practice_go(
         self, at: datetime, activity: Activity, place: str, made: Sequence[str] = ()
     ) -> str | None:
-        """Credit a go at a craft at `place`, and write itself a note on how it went,
-        or on what it made (`made`, as the note is told it) if it made a work of its
-        own. Returns the note, if it wrote one."""
+        """Credit a go at a craft and write a note on how it went, or on what it `made`:
+        the note, if it wrote one."""
         if activity.skill is None:
             return None
         # The go, a new level, and its tips coming and going go in together; the note
@@ -132,8 +128,7 @@ class Crafting:
         )
 
     def practiced(self, start: datetime, end: datetime) -> list[str]:
-        """The crafts it had a go at from `start` up to `end`, the most practiced
-        first."""
+        """The crafts it had a go at from `start` up to `end`, most practiced first."""
         if self.practice is None:
             return []
         return [
@@ -191,9 +186,7 @@ class Crafting:
         away_days: int | None = None,
         made: Sequence[str] = (),
     ) -> str | None:
-        """Write itself a note on how a go at a craft went, and on what it made or
-        mended, if anything (`made`, as it is told it). Returns the note, if it
-        wrote one."""
+        """A note on a go at a craft and what it made or mended, if it wrote one."""
         if self.writer is None or self.crafts is None or activity.skill is None:
             return None
         craft = activity.skill
@@ -228,8 +221,7 @@ class Crafting:
         return note.text if note is not None else None
 
     def keep_note(self, at: datetime, craft: str, text: str) -> PracticeNote | None:
-        """Keep a note on `craft` from something other than a go at it, crediting no
-        go and adding nothing to the feed: the note, if kept (see Crafts.add_note)."""
+        """Keep a note on `craft` without a go: no go credited, nothing in the feed."""
         if self.crafts is None:
             return None
         return self.crafts.add_note(at, craft, text)

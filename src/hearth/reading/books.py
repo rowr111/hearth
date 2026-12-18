@@ -1,7 +1,6 @@
-"""The books on the den's bookshelf (content/books.toml), read a few pages a sitting
-from their own texts (see fetching); each one's bookmark and notebook of loved lines,
-and the books' words in each language. Kept here whatever the reader says: how much
-a sitting reads, MOST_A_DAY sittings a town day, notebook lines word for word.
+"""The den's bookshelf: the books in content/books.toml, read a few pages a sitting,
+each with a bookmark and a notebook of loved lines. Kept here whatever the reader
+says: how much a sitting reads, MOST_A_DAY a town day, notebook lines word for word.
 """
 
 import re
@@ -65,10 +64,8 @@ class BooksError(HearthError):
 
 @dataclass(frozen=True, slots=True)
 class Book:
-    """A book on the shelf, as content/books.toml lists it: its key (see book_key),
-    title, author, a line about it, kind, language, source page, and translator, if
-    any; and the words its text begins at (`begins`) and ends with (`ends`), for one
-    with unmarked front or back matter (see fetching)."""
+    """A book on the shelf, as content/books.toml lists it; `begins` and `ends` are the
+    words its text begins at and ends with, for unmarked front or back matter."""
 
     key: str
     title: str
@@ -84,10 +81,8 @@ class Book:
 
 @dataclass(frozen=True, slots=True)
 class Standing:
-    """How the resident stands with a book it has opened: its bookmark (how far
-    into the book's text it has read), whether it is reading it, put it down or
-    finished it, when it began it and last read it (town time), and how many times
-    it has finished it."""
+    """How the resident stands with a book it opened; `place` is its bookmark, how far
+    into the text, and the times are town time."""
 
     book: str
     place: int
@@ -99,8 +94,7 @@ class Standing:
 
 @dataclass(frozen=True, slots=True)
 class Pages:
-    """The pages a sitting reads: from `start` to `end` in the book's text, the
-    text itself, and whether they begin the book and whether they end it."""
+    """The pages a sitting reads, `start` to `end` in the book's text."""
 
     book: Book
     start: int
@@ -112,8 +106,7 @@ class Pages:
 
 @dataclass(frozen=True, slots=True)
 class Reading:
-    """A sitting kept: its id, how the resident stands with the book after it, and
-    the line it copied into its notebook, if one went in."""
+    """A sitting kept, with the standing after it and the line copied, if any."""
 
     id: int
     standing: Standing
@@ -122,8 +115,7 @@ class Reading:
 
 @dataclass(frozen=True, slots=True)
 class Copied:
-    """A line in the resident's notebook: the book it is from, the line, and when
-    it was copied (town time)."""
+    """A line in the resident's notebook, copied `at` (town time)."""
 
     book: Book
     line: str
@@ -132,8 +124,7 @@ class Copied:
 
 @dataclass(frozen=True, slots=True)
 class CopiedFrom:
-    """The lines in the resident's notebook from one book (see Shelf.notebook): the
-    book, how many it copied from it in all, and the last of them, newest first."""
+    """A book's notebook lines: `count` in all, and the `newest`, newest first."""
 
     book: Book
     count: int
@@ -142,8 +133,7 @@ class CopiedFrom:
 
 @dataclass(frozen=True, slots=True)
 class BookWords:
-    """How a book is named in a language: its title, its author (and translator,
-    if it has one), and the line about it."""
+    """How a book is named in a language; `author` includes any translator."""
 
     title: str
     author: str
@@ -151,10 +141,8 @@ class BookWords:
 
 
 def book_key(source: str) -> str:
-    """A book's key, from its page at its source: a Standard Ebooks ebook's path
-    ("henry-david-thoreau-walden"), "aozora-" and an Aozora Bunko card's number
-    ("aozora-43754"), or "gutenberg-" and a Project Gutenberg ebook's number
-    ("gutenberg-1887"). Raises BooksError for any other page."""
+    """A book's key from its source page ("henry-david-thoreau-walden", "aozora-43754",
+    "gutenberg-1887"). Raises BooksError for a page of any other kind."""
     parts = urlsplit(source)
     path = parts.path.strip("/").split("/")
     if parts.scheme == "https" and parts.netloc == STANDARD_EBOOKS:
@@ -184,8 +172,7 @@ def book_key(source: str) -> str:
 
 
 def load_books(path: Path = BOOKS_FILE) -> tuple[Book, ...]:
-    """The books listed in `path` (see content/books.toml). Raises BooksError if
-    the list cannot be read."""
+    """The books listed in `path`; raises BooksError if the list cannot be read."""
     data = load_toml(path, BooksError, missing=f"No list of books at {path}.")
     return parse_books(data)
 
@@ -256,10 +243,8 @@ def _parse_book(entry: Entry) -> Book:
 
 
 class Shelf:
-    """The den's bookshelf: the books listed (`books`); those whose text has been
-    fetched into `folder`, one file each, named by its key (see fetching); and how
-    the resident stands with them, its sittings and its notebook (the bookmarks,
-    readings and notebook tables)."""
+    """The den's bookshelf: the books listed, their texts fetched into `folder`, and the
+    resident's bookmarks, sittings and notebook."""
 
     def __init__(
         self, conn: sqlite3.Connection, books: Sequence[Book], folder: Path
@@ -318,8 +303,7 @@ class Shelf:
         return None
 
     def finished_books(self) -> list[tuple[Book, Standing]]:
-        """The books it has finished at least once, the one it read last first,
-        each with how it stands with it."""
+        """The books it has finished, the last read first, each with its standing."""
         rows = self.conn.execute(
             f"{BOOKMARKS} WHERE finished > 0 ORDER BY read_at DESC"
         )
@@ -330,9 +314,8 @@ class Shelf:
         ]
 
     def notebook(self, most: int) -> list[CopiedFrom]:
-        """Its notebook, by the book each line is from, of the books still on the
-        list: the one it copied from last first, each with how many lines it copied
-        from it in all, and the last `most` of them, newest first."""
+        """Its notebook by book, for books still listed, last copied from first; each
+        with its last `most` lines, newest first."""
         rows = self.conn.execute(
             "SELECT book, line, copied_at, copied FROM ("
             " SELECT id, book, line, copied_at,"
@@ -358,8 +341,7 @@ class Shelf:
         ]
 
     def room_today(self, now: datetime) -> bool:
-        """Whether it may read more today: it has had fewer than MOST_A_DAY
-        sittings in the town day `now` is in."""
+        """Whether it had fewer than MOST_A_DAY sittings in the town day of `now`."""
         start, end = today_span(now)
         sittings = how_many(
             self.conn,
@@ -370,16 +352,14 @@ class Shelf:
         return sittings < MOST_A_DAY
 
     def room_to_read(self, now: datetime) -> bool:
-        """Whether it can read now: there are books on the shelf, and it may read
-        more today (see room_today)."""
+        """Whether there are books on the shelf and it may read more today."""
         return any(self.path(book).is_file() for book in self.books) and (
             self.room_today(now)
         )
 
     def next_pages(self, book: Book) -> Pages | None:
-        """The next pages of `book`, from its bookmark (from the start, for a book
-        not begun, or finished and to be read again); or None if its text is not on
-        the shelf, or has nothing in it."""
+        """The next pages of `book` from its bookmark (the start if finished), or None
+        if its text is missing or empty."""
         try:
             whole = self.path(book).read_text(encoding="utf-8")
         except FileNotFoundError:
@@ -412,10 +392,8 @@ class Shelf:
         line: str | None,
         go_on: bool,
     ) -> Reading:
-        """Keep a sitting with `pages` at `at`: what struck it, and `line`, which
-        goes in the notebook if it is from these pages (see in_pages); move the
-        bookmark on to the pages' end; and mark the book finished if they end it,
-        put down if it does not go on with it, or still being read."""
+        """Keep a sitting with `pages` and move the bookmark on; `line` goes in the
+        notebook only if it is from these pages."""
         book = pages.book
         before = self.standing(book)
         if pages.last:
@@ -456,10 +434,8 @@ class Shelf:
 
 
 def in_pages(line: str | None, pages: str) -> str | None:
-    """`line`, trimmed of spaces, if it is from `pages` (but for spaces and line
-    breaks, and the kind of quotation marks) and at most MOST_LINE_CHARS long; or,
-    failing that, trimmed of quotation marks round it too (as it may be, copied
-    out); or None."""
+    """`line`, trimmed, if it is in `pages` (spacing and quote marks aside) and at most
+    MOST_LINE_CHARS, perhaps once its outer quote marks are off; or None."""
     if not line:
         return None
     kept = one_line(line)
@@ -475,8 +451,7 @@ def in_pages(line: str | None, pages: str) -> str | None:
 
 @cache
 def _length(path: Path, changed: int, size: int) -> int:
-    """How many characters the text at `path` has, read once for each time it was
-    `changed` (in nanoseconds) and `size` (in bytes)."""
+    """The text's length in characters, cached by its `changed` time and `size`."""
     return len(path.read_text(encoding="utf-8"))
 
 
@@ -486,10 +461,9 @@ def _plain(words: str) -> str:
 
 
 def _pages_end(whole: str, start: int, language: str) -> int:
-    """Where the pages that begin at `start` in `whole` end: after whole paragraphs
-    (each ending in a blank line) of PAGE_WORDS words, or PAGE_CHARS characters in
-    Japanese, without going past twice that; or, when the first paragraph alone
-    would, at the end of a sentence in it past that much."""
+    """Where the pages from `start` end: after whole paragraphs of PAGE_WORDS words
+    (PAGE_CHARS characters in Japanese), at most twice that; a first paragraph longer
+    than that is cut at a sentence's end."""
     most = PAGE_CHARS if language == "ja" else PAGE_WORDS
     size, at = 0, start
     while at < len(whole) and size < most:
@@ -505,17 +479,15 @@ def _pages_end(whole: str, start: int, language: str) -> int:
 
 
 def _size(paragraph: str, language: str) -> int:
-    """How long `paragraph` is: in words, or in characters (but spaces) in
-    Japanese."""
+    """`paragraph`'s length in words, or in characters but spaces in Japanese."""
     if language == "ja":
         return sum(not char.isspace() for char in paragraph)
     return len(paragraph.split())
 
 
 def _cut(whole: str, start: int, end: int, most: int, language: str) -> int:
-    """Where to end the pages in the long paragraph from `start` to `end`: at the
-    end of the first sentence past `most` words (or characters, in Japanese), or
-    the paragraph's end if none ends."""
+    """Where to cut a long paragraph: after the first sentence past `most` words (or
+    characters, in Japanese), or at its end."""
     if language == "ja":
         stop = whole.find(JAPANESE_STOP, start + most, end)
         return end if stop < 0 else stop + 1

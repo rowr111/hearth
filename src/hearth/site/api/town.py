@@ -396,10 +396,13 @@ def _terminal_card(page: Page) -> Data:
     items = []
     for lookup in Lookups(page.conn).recent(LOOKUPS_SHOWN):
         found = lookup.outcome == "found" and lookup.text is not None
-        # Titles only, never links: a page titled by its link is left out.
-        titles = [
-            source.title for source in lookup.sources if source.title != source.url
-        ]
+        # Titles only, never links: a page titled by its link is left out, and a
+        # title two pages share is listed once.
+        titles = list(
+            dict.fromkeys(
+                source.title for source in lookup.sources if source.title != source.url
+            )
+        )
         items.append(
             {
                 "at": page.moment(lookup.at),
@@ -471,6 +474,7 @@ def _writing_card(page: Page) -> Data:
 
     def folder(shown: Folder, inside: list[Data]) -> Data:
         return {
+            "id": shown.id,
             "name": written(page.said, shown.name),
             "items": filed.get(shown.id, []),
             "folders": inside,
@@ -631,6 +635,7 @@ def _books_card(page: Page) -> Data:
                 lines.append({"said": line, "when": page.moment(copied.at)})
             notebook.append(
                 {
+                    "key": copied_from.book.key,
                     "title": _named(context, copied_from.book)["title"],
                     "count": words.say("cards.books.lines", count=copied_from.count),
                     "open": n == 0,
@@ -653,7 +658,8 @@ def _books_card(page: Page) -> Data:
 
 
 def _named(context: PageContext, book: Book) -> Data:
-    """A book's title and author, in the page's language if it names them."""
+    """A book's key, and its title and author, in the page's language if it names
+    them."""
     named = context.book_words.get(book.key)
     title, author = (
         (book.title, book.author)
@@ -663,4 +669,8 @@ def _named(context: PageContext, book: Book) -> Data:
             named.author,
         )
     )
-    return {"title": title, "by": context.words.say("cards.books.by", author=author)}
+    return {
+        "key": book.key,
+        "title": title,
+        "by": context.words.say("cards.books.by", author=author),
+    }

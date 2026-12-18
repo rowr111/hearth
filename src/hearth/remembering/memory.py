@@ -1,10 +1,6 @@
-"""The live feed and memory, short-term and long-term.
-
-The feed records everything that happens; some of it becomes a memory, 0 to 1
-strong, that fades unless recalled by place, person or shared words, and is kept in
-nightly reflection by coming back on different days, or at once if big. Kept ones
-fade far more slowly, compete at the fixation ceiling, and come back half remembered
-once faded to their floor. Only forgetting a letter or a person deletes any.
+"""The feed, and memories: 0 to 1 strong, fading unless recalled by place, person or
+shared words, and kept if they come back on different days, or at once if big. Only
+forgetting a letter or a person deletes any.
 """
 
 import logging
@@ -99,9 +95,8 @@ LOOKBACK = timedelta(days=30)
 _SHORT_TERM = "kept_at IS NULL AND touched_at >= ?"
 _KEPT = "kept_at IS NOT NULL"
 
-# Keeping makes a memory this strong. One the resident is reminded of on
-# KEEP_AFTER_DAYS days is kept too; a place brings back the same ones daily, so
-# being somewhere does not count.
+# Keeping makes a memory this strong; one reminded of on KEEP_AFTER_DAYS days is
+# kept too (being at a place does not count, as it brings back the same ones daily).
 KEEP_STRENGTH = 0.7
 KEEP_AFTER_DAYS = 2
 MAX_KEPT_CHARS = 320
@@ -216,8 +211,7 @@ def strength_now(
     kept: bool = False,
     first: bool = False,
 ) -> float:
-    """How strong a memory is now, faded since last touched, but not below its
-    floor."""
+    """How strong a memory is now: faded since last touched, not below its floor."""
     elapsed = max(timedelta(0), now - touched_at)
     half_life = KEPT_HALF_LIFE if kept else HALF_LIFE
     return max(_floor(kept, first), strength * 0.5 ** (elapsed / half_life))
@@ -317,8 +311,7 @@ class Memory:
         big: bool = False,
         letter: int | None = None,
     ) -> int:
-        """Make a memory and return its id; a `big` one is kept at once, BIG_STRENGTH
-        strong."""
+        """Make a memory: its id. A `big` one is kept at once, BIG_STRENGTH strong."""
         with transaction(self.conn):
             return self._new_memory(
                 at, place, text, strength, person=person, big=big, letter=letter
@@ -365,8 +358,7 @@ class Memory:
         return memory_id
 
     def forget_letters(self, letters: Collection[int]) -> int:
-        """Forget for good what came from these letters: memories, their thread links
-        and feed lines. Returns how many memories went."""
+        """Forget for good what came from these letters: how many memories went."""
         ids = list(letters)
         if not ids:
             return 0
@@ -423,8 +415,7 @@ class Memory:
         return changed == 1
 
     def strengthen_day(self, day: date, now: datetime) -> int:
-        """Strengthen every memory from a town day, as rereading it does; returns how
-        many."""
+        """Strengthen every memory from a town day, as rereading it does: how many."""
         start, end = reflection_span(day)
         rows = self._select(
             "(at >= ? AND at < ?) OR (last_at >= ? AND last_at < ?)",
@@ -503,9 +494,8 @@ class Memory:
         return True
 
     def _make_room(self, text: str, strength: float, now: datetime) -> list[int] | None:
-        """Which kept memories keeping `text` would replace: for each crowded word,
-        the weakest, if weaker; None if `text` loses. Only those still above their
-        floor count, so the ceiling is about what it keeps now."""
+        """Which kept memories `text` would replace, the weakest for each crowded word,
+        or None if it loses; only those above their floor count."""
         held = [(row, row.current(now)) for row in self._select(_KEPT)]
         held = [(row, current) for row, current in held if current > row.floor]
         let_go: list[int] = []
@@ -645,8 +635,7 @@ class Memory:
         now: datetime,
     ) -> list[tuple[float, _MemoryRow]]:
         """Memories from earlier days sharing SHARED_WORDS telling words with `cue`,
-        most shared first; today's, often what the cue is about, never make a word
-        common."""
+        most shared first; today's, often the cue's subject, make no word common."""
         wanted = content_words(cue, self.names)
         today = reflection_day(now)
         earlier = [row for row in looked_at if reflection_day(row.last_at) < today]

@@ -1,12 +1,11 @@
-"""What the resident comes across exploring, keeps, puts back or turns over; a gift is
-kept the same way."""
+"""What the resident comes across exploring, and keeps, puts back or turns over."""
 
 import logging
 from datetime import date, datetime
 
 from hearth.loop.life import Life
 from hearth.storage import transaction
-from hearth.thinking.finder import FindContext, Finder, ScriptedFinder
+from hearth.thinking.town.finder import FindContext, Finder, ScriptedFinder
 from hearth.town.clock import reflection_day
 from hearth.town.finds import FindKind, Finds, Found, broken_to_find, kind_to_find
 from hearth.town.gifts import from_whom
@@ -25,8 +24,7 @@ class Finding:
     def __init__(
         self, life: Life, finds: Finds | None = None, finder: Finder | None = None
     ) -> None:
-        """`finds` keeps what it comes across, and `finder` what it comes across,
-        the listed finds if not given."""
+        """Without `finder`, what it comes across is from the list."""
         self.life = life
         self.finds = finds
         # What it comes across: the list's, with nothing else to ask.
@@ -69,9 +67,8 @@ class Finding:
             log.info("Came across something made up: %s.", find.text)
 
     def keep_held(self, at: datetime) -> None:
-        """Keep what it is holding by choice, if anything but food, making room for it
-        as it said if its collection is full (making room, keeping and remembering go
-        in together)."""
+        """Keep what it holds by choice, if anything but food, making room for it as it
+        said if its collection is full."""
         finds = self.finds
         if finds is None:
             return
@@ -150,9 +147,8 @@ class Finding:
         return True
 
     def make_room(self, at: datetime, keeping: Found, named: str | None = None) -> None:
-        """Let one thing in the full collection go, to keep `keeping`, what it holds
-        or something it mended: the one `named`, as it chose, else the one it has
-        paid least mind to."""
+        """Let one thing in the full collection go to keep `keeping`: the one `named`,
+        else the one it has paid least mind to."""
         if self.finds is None:
             return
         going = self.finds.make_room(at, named)
@@ -165,9 +161,8 @@ class Finding:
         )
 
     def put_back(self, at: datetime, full: str | None = None) -> None:
-        """Put back what it is holding, if anything, where it was found, or turn it
-        down, if it was a gift; `full` is what had no room for it, if that is why
-        ("its collection")."""
+        """Put back what it holds where it was found, or turn it down if a gift; `full`
+        is what had no room for it, if that is why ("its collection")."""
         if self.finds is None:
             return
         with transaction(self.life.conn):
@@ -192,8 +187,7 @@ class Finding:
     def _find_context(
         self, at: datetime, key: str, activity: Activity, kind: FindKind, broken: bool
     ) -> FindContext:
-        """Where it is and how things stand, for what it comes across now, and
-        whether it is broken."""
+        """Where it is and how things stand, for what it comes across now."""
         return FindContext(
             around=self.life.surroundings(at, key, activity.doing),
             at=at,
@@ -217,8 +211,7 @@ class Finding:
             self.life.memory.remember(at, place, text, LOOK_OVER_MEMORY_STRENGTH)
 
     def given(self, found: Found) -> str:
-        """Who gave something, if it was a gift, to follow its name (", a gift from
-        Mossy"); nothing for anything else."""
+        """Who gave `found`, to follow its name (", a gift from Mossy"), or nothing."""
         if found.gift is None:
             return ""
         return f", a gift from {from_whom(found.given_by, self.life.known_people())}"

@@ -1,7 +1,5 @@
-"""What the pages show, in each of their languages, kept in the database.
-
-Each text is translated once, as the loop runs, and kept by its own words. SOURCES
-says where texts are and their kinds; what waits is queued by track's triggers.
+"""What the pages show, in each of their languages: each text translated once, as the
+loop runs, and kept by its own words; what waits is queued by triggers (see track).
 """
 
 import heapq

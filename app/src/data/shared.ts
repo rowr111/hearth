@@ -44,9 +44,10 @@ export type FeedLine = {
 // what it says.
 export type DiaryEntry = { at: Time; written: string | null; said: Said };
 
-// A pin on the noticeboard (see pin_item in hearth's api/shared/mail.py): its
-// kind, by name and as shown, what it says, and whether it is answered.
+// A pin on the noticeboard (see pin_item in hearth's api/shared/mail.py): its id,
+// its kind, by name and as shown, what it says, and whether it is answered.
 export type Pin = {
+  id: number;
   kind: string;
   kindShown: string;
   said: Said;
@@ -57,26 +58,19 @@ export type Pin = {
 // one, and its text.
 export type WorkPart = { title: Said; part: string | null; said: Said };
 
-// Something it wrote, as the lists show it: its number (which its text is asked for
-// by when it is opened), title, time and line.
-export type WrittenWork = {
-  number: number;
-  title: Said;
-  at: Time;
-  status: Part[];
-};
+// Something it made, as the lists show it: its title, time and line.
+export type Work = { title: Said; at: Time; status: Part[] };
+
+// Something it wrote, as the lists show it, with its number (which its text is
+// asked for by when it is opened).
+export type WrittenWork = Work & { number: number };
 
 // Something it wrote, whole, by its number: its serial's parts, or itself alone,
 // and which one it opens at.
 export type WorkText = { parts: WorkPart[]; shown: number };
 
-// Something it painted: its title, time, line and picture's address.
-export type PaintedWork = {
-  title: Said;
-  at: Time;
-  status: Part[];
-  picture: string;
-};
+// Something it painted, with its picture's address.
+export type PaintedWork = Work & { picture: string };
 
 // A note or chord as played: its start and length in seconds, its MIDI pitches (60
 // is middle C), and whether it is in the under part.
@@ -96,16 +90,16 @@ export type TuneNotes = {
   notes: TimedNote[];
 };
 
-// A tune it made up, as the lists show it: its version's number, title, time and
-// line, and its earlier versions, newest first, with how many (null with none).
-export type PlayedWork = {
+// A tune it made up, as the lists show it, with its version's number and its
+// earlier versions, newest first, with how many (null with none).
+export type PlayedWork = Work & {
   number: number;
-  title: Said;
-  at: Time;
-  status: Part[];
   earlier: PlayedWork[];
   earlierLabel: string | null;
 };
+
+// The words of a tune's button, to play it and to stop it.
+export type TuneWords = { play: string; stop: string };
 
 // The words of the popup a piece of writing opens in.
 export type WorksWords = {

@@ -1,7 +1,6 @@
-"""The old willow's hollow on the Town page: its card, the form to leave one of the
-day's gifts in it (see town.gifts), and what the form does. Each giver may leave
-each gift once: hearth notes the owner's, the front door a friend's, as it alone
-knows who left one anonymously (it gives hearth those as from SOMEONE)."""
+"""The old willow's hollow on the Town page: its card, and the form to leave one of the
+day's gifts. Each giver leaves each gift once: hearth counts the owner's, the front
+door a friend's, as it alone knows who left one anonymously."""
 
 import sqlite3
 from collections.abc import Mapping
@@ -21,8 +20,7 @@ ANONYMOUS = "1"
 
 
 def hollow_card(page: Page) -> Data:
-    """How many gifts wait in the willow's hollow, if any; and, for a friend logged
-    in at the front door, how well it knows them."""
+    """How many gifts wait in the hollow, and for a friend, how well it knows them."""
     words, name = page.words, page.names.name
     waiting = Finds(page.conn, ()).how_many_waiting()
     if waiting:
@@ -37,11 +35,8 @@ def hollow_card(page: Page) -> Data:
 
 
 def gift_form(page: Page) -> Data | None:
-    """The form to leave a gift, for the owner or a friend logged in at the front door
-    whose invite stands: their latest day's gifts by kind, by name (and, for something
-    to mend, what is wrong with it), whether the owner left each already (the front
-    door marks a friend's), and whom it is from, or anonymously. None for anyone
-    else."""
+    """The form to leave one of the latest day's gifts, for the owner or a friend whose
+    invite stands; None for anyone else. The front door marks what a friend left."""
     if page.viewer.owner:
         giver = KEEPER
     elif page.friend is not None:
@@ -81,8 +76,7 @@ def gift_form(page: Page) -> Data | None:
 
 
 def _gift(page: Page, offering: Offering, left: bool) -> Data:
-    """One of the day's gifts, as the form offers it: its id, its name (with what is
-    wrong with it, as the workshop's shelf words it), and whether it was `left`."""
+    """One gift as the form offers it, with what is wrong with it, if anything."""
     name = {"said": written(page.said, offering.name)}
     if offering.wrong is None:
         shown = [name]
@@ -103,12 +97,9 @@ def _may_give(conn: sqlite3.Connection, person: str | None) -> bool:
 def leave_gift(
     context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
 ) -> Data:
-    """Leave one of the sender's latest day's gifts (`offering`) in the willow's
-    hollow, from `from` (the owner by default, a friend by id whose invite stands, or
-    SOMEONE, always anonymously), anonymously if `anonymous` is ANONYMOUS, and say
-    so. Raises Refused if it is no longer offered or not the sender's, or the owner
-    left it already (the front door counts a friend's). Noting who left it and
-    leaving it go in together, or not at all."""
+    """Leave one of the sender's latest gifts (`offering`) in the hollow, from `from`
+    (the owner by default, a friend, or SOMEONE, always anonymously), and say so.
+    Raises Refused if it is not theirs to leave, or the owner left it already."""
     sender = fields.get("from", KEEPER)
     anonymous = fields.get("anonymous") == ANONYMOUS
     if sender == SOMEONE:
@@ -134,8 +125,7 @@ def leave_gift(
 
 
 def _offered_to(conn: sqlite3.Connection, offering: Offering, sender: str) -> bool:
-    """Whether `offering` is one of `sender`'s gifts: for SOMEONE, whom the front
-    door does not name, any friend's whose invite is not revoked."""
+    """Whether `offering` is `sender`'s; for SOMEONE, any current friend's."""
     if sender == SOMEONE:
         return offering.giver != KEEPER and _may_give(conn, offering.giver)
     return offering.giver == sender

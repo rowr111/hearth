@@ -33,35 +33,60 @@ function afterFailing(failed: number, first: number, most: number): number {
   return Math.min(most, first * 2 ** (failed - 1));
 }
 
+// What useLoaded has loaded, by path, kept for the app's life (a new version of
+// hearth reloads the page).
+const loaded = new Map<string, unknown>();
+
 // What hearth says at `path` that never changes while it runs (the town's art and
-// map), asked for once, and while it cannot answer, again after `retryMs`,
-// doubling.
+// map): asked for once and kept, so a page shown again has it at once. While hearth
+// cannot answer, asked again after `retryMs`, doubling, but only while the tab
+// shows.
 export function useLoaded<T>(path: string, retryMs: number): T | undefined {
-  const [loaded, setLoaded] = useState<T>();
+  const [said, setSaid] = useState(() => loaded.get(path) as T | undefined);
   useEffect(() => {
+    const known = loaded.get(path) as T | undefined;
+    if (known !== undefined) {
+      setSaid(known);
+      return;
+    }
     const stop = new AbortController();
     let retry: ReturnType<typeof setTimeout> | undefined;
+    // Whether a retry waits for the tab to show.
+    let held = false;
     let failed = 0;
     async function load() {
-      const said = await askOnce<T>(path, stop.signal);
+      const answer = await askOnce<T>(path, stop.signal);
       if (stop.signal.aborted) {
         return;
       }
-      if (said === null) {
-        failed += 1;
+      if (answer !== null) {
+        loaded.set(path, answer);
+        setSaid(answer);
+        return;
+      }
+      failed += 1;
+      if (document.hidden) {
+        held = true;
+      } else {
         const most = Math.max(retryMs, ASK_AGAIN_MOST_MS);
         retry = setTimeout(load, afterFailing(failed, retryMs, most));
-      } else {
-        setLoaded(said);
       }
     }
+    function shownAgain() {
+      if (held && !document.hidden) {
+        held = false;
+        void load();
+      }
+    }
+    document.addEventListener("visibilitychange", shownAgain);
     void load();
     return () => {
       stop.abort();
       clearTimeout(retry);
+      document.removeEventListener("visibilitychange", shownAgain);
     };
   }, [path, retryMs]);
-  return loaded;
+  return said;
 }
 
 // What hearth said last at each path, shown at once when a page is shown again.
@@ -72,9 +97,10 @@ export function saved<T>(path: string): T | undefined {
   return remembered.get(path) as T | undefined;
 }
 
-// Forget every saved answer, so each test starts afresh.
+// Forget every saved and loaded answer, so each test starts afresh.
 export function forgetAnswers() {
   remembered.clear();
+  loaded.clear();
 }
 
 // Ask hearth at `path` now and save the answer, for the page shown there next.
@@ -139,6 +165,9 @@ export function useAsked<T>(path: string, everyMs: number): T | undefined {
     let failed = 0;
     // Who to tell once the next answer comes, or hearth cannot give it.
     let waiting: (() => void)[] = [];
+    // The ETag of the answer this page got last, sent back with the next ask, so an
+    // answer unchanged comes as 304, with nothing to read.
+    let tag: string | null = null;
 
     async function ask() {
       next = undefined;
@@ -147,15 +176,18 @@ export function useAsked<T>(path: string, everyMs: number): T | undefined {
       waiting = [];
       let answered = false;
       try {
-        const response = await fetchThrough(
-          path,
-          { signal: stop.signal },
-          ASK_WAIT_MS,
-        );
-        if (response.ok) {
+        const init: RequestInit = { signal: stop.signal };
+        if (tag !== null) {
+          init.headers = { "If-None-Match": tag };
+        }
+        const response = await fetchThrough(path, init, ASK_WAIT_MS);
+        if (response.status === 304) {
+          answered = true;
+        } else if (response.ok) {
           const said = (await response.json()) as T;
           answered = true;
           if (!stop.signal.aborted) {
+            tag = response.headers.get("ETag");
             remembered.set(path, said);
             setAnswer({ path, said });
           }

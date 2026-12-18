@@ -9,9 +9,9 @@ from hearth.making.works import FRAMES, PAINTING, Occasion, Works
 from hearth.resident.crafts import Crafts
 from hearth.resident.interests import Interests
 from hearth.resident.practice import Practice
-from hearth.thinking.painting import Painted
+from hearth.thinking.crafts.painting import Painted
+from hearth.thinking.crafts.workshop import LookedBack
 from hearth.thinking.screening import Verdict
-from hearth.thinking.workshop import LookedBack
 from hearth.town.clock import ManualClock
 
 # --- Painting at the easel --------------------------------------------------------

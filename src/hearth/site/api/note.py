@@ -1,6 +1,5 @@
-"""The note page, the owner's alone: a craft the resident asks to learn, the form to
-leave a note (as the owner, or as a friend to try friends' notes here), the
-conversations, whether to take a letter down, and what its forms do."""
+"""The note page, the owner's alone: a craft the resident asks to learn, the note form
+(as the owner, or as a friend to try friends' notes here), and the conversations."""
 
 import sqlite3
 from collections.abc import Mapping
@@ -38,9 +37,8 @@ ANSWERS = {"yes": True, "no": False}
 
 
 def note(context: PageContext, hiding: str = "", month: str = "") -> Data:
-    """The note page's data. `hiding` is the id of a letter to ask whether to take
-    down, if it is still shown; `month` names the month ("2026-11") whose
-    conversations are open in each list's earlier ones."""
+    """The note page's data; `hiding` is a letter to ask about taking down, and `month`
+    ("2026-11") the month open among each list's earlier conversations."""
     return page_data(context, _note_page, hiding, month)
 
 
@@ -99,8 +97,7 @@ def _note_page(page: Page, hiding: str, month: str) -> Data:
 
 
 def _hide_question(page: Page, letter: Letter) -> Data:
-    """The question whether to take a letter down for good: what it is, what that
-    does (a note's reply goes too), and the answers."""
+    """The question whether to take a letter down for good (a note's reply goes too)."""
     words, name = page.words, page.names.name
     if letter.from_resident:
         title = words.say("note.hide_reply", name=name)
@@ -122,8 +119,7 @@ def _hide_question(page: Page, letter: Letter) -> Data:
 
 
 def _ask(page: Page, craft: Craft | None) -> Data | None:
-    """The resident's ask to learn a craft, if one is waiting, with the answers to
-    give it."""
+    """The resident's ask to learn a craft, if one is waiting."""
     if craft is None:
         return None
     words, name, said = page.words, page.names.name, page.said
@@ -151,9 +147,8 @@ def _sender_choice(
     friends: list[Person],
     again: Mapping[str, datetime],
 ) -> Data | None:
-    """Whom a note is from, if any friend may write: the Keeper first, or a friend
-    whose invite stands, to try friends' notes here. One who has left the day's notes
-    (in `again`, with when they can write again) is shown but cannot be chosen."""
+    """Whom a note is from, if there are friends: the Keeper, then each friend, one out
+    of notes for the day (in `again`) shown but not to be chosen."""
     if not friends:
         return None
     options = [
@@ -175,10 +170,9 @@ def _sender_choice(
 def leave_note(
     context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
 ) -> Data:
-    """Leave a note (`note`) from `from` (the Keeper, or a friend by id) in the
-    conversation `conversation` names or a new one, answering the pin `about` names
-    if not yet; a friend's invite must stand, with room under notes_again. Says it is
-    in the mailbox or will be once checked, or raises Refused saying why."""
+    """Leave a note from `from` (the Keeper, or a friend whose invite stands and who has
+    notes left) in `conversation` or a new one, answering the pin `about` if not yet.
+    Raises Refused saying why it cannot."""
     sender = fields.get("from", KEEPER)
     words = context.words
     try:
@@ -255,9 +249,8 @@ def _may_write(context: PageContext, conn: sqlite3.Connection, sender: str) -> N
 def _refused(
     context: PageContext, conn: sqlite3.Connection, error: LetterError, sender: str
 ) -> Refused:
-    """Why a note could not be left: for a friend over the day's notes, when they
-    can write again (to the friend themselves, in how many hours); for anything else
-    its writer can fix, what; or else that it could not be read."""
+    """Why a note could not be left; over the day's notes, when they can write again
+    (in hours, said to the friend themselves)."""
     words, reason = context.words, error.reason
     if reason is None:
         return refusal(words, HTTPStatus.BAD_REQUEST, "status.400")
@@ -291,9 +284,8 @@ def _refused(
 def answer_craft(
     context: PageContext, conn: sqlite3.Connection, fields: Mapping[str, str]
 ) -> Data:
-    """Give the Keeper's answer (`answer`, one of ANSWERS) to the resident's ask to
-    learn a craft (`craft`, its id), through `conn`, and say it is given; raises
-    Refused if that answer is not one on offer or that ask is no longer waiting."""
+    """Give the Keeper's `answer` (one of ANSWERS) to the ask to learn `craft`; raises
+    Refused if the answer is not on offer or the ask is no longer waiting."""
     craft, answer = form_id(fields.get("craft", "")), fields.get("answer", "")
     answered = None
     if answer in ANSWERS and craft is not None:

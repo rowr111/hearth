@@ -1,8 +1,5 @@
-"""Translating what the pages show, with the small model: a batch of texts in one
-call, each back in the pages' languages as JSON. The instructions are the same each
-time, so they are cached, and fixing the resident's Japanese voice there keeps it
-from drifting. The calls count toward translating's own share of the allowance, so
-they never crowd out the resident's thinking.
+"""Translating what the pages show with the small model, a batch of texts a call,
+from translating's own share of the allowance.
 """
 
 import json
@@ -11,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from hearth.languages import LANGUAGES
 from hearth.resident.identity import Identity
 from hearth.thinking.answers import (
     INTEGER,
@@ -24,6 +22,7 @@ from hearth.thinking.answers import (
 from hearth.thinking.brain import Brain
 from hearth.thinking.prompts import bulleted, town_named
 from hearth.thinking.providers.request import Request, Unreachable
+from hearth.toml_files import is_one_of
 
 log = logging.getLogger(__name__)
 
@@ -31,15 +30,18 @@ MAX_TOKENS = 8000
 # "watashi" (I) and "-san", as code points so this file stays plain ASCII.
 WATASHI = chr(0x79C1)
 SAN = chr(0x3055) + chr(0x3093)
-# A text's language, as the translator says; "other" (a letter in German) gets both.
-IN = ("en", "ja", "other")
 # How much of a text not kept its warning quotes, in characters.
 QUOTED_CHARS = 60
 
 ANSWER_SCHEMA = object_schema(
     {
         "texts": list_of(
-            {"number": INTEGER, "language": one_of(IN), "en": STRING, "ja": STRING}
+            {
+                "number": INTEGER,
+                "language": one_of(LANGUAGES),
+                "en": STRING,
+                "ja": STRING,
+            }
         )
     }
 )
@@ -134,9 +136,9 @@ def translator_system_prompt(resident: Identity, terms: Mapping[str, str]) -> st
             "",
             (
                 "You are given numbered texts, each with the kind of text it is. For "
-                "each, say the language it is in (en, ja, or other), and give it in "
-                "English (en) and in Japanese (ja), leaving empty the one it is "
-                "already in. A text in any other language is given in both."
+                "each, say the language it is in (en or ja), and give it in English "
+                "(en) and in Japanese (ja): the one it is already in copied as it is, "
+                "and the other translated."
             ),
             "",
             (
@@ -177,9 +179,8 @@ def translator_prompt(texts: Sequence[tuple[str, str]]) -> str:
 def parse_translations(
     answer: str, texts: Sequence[tuple[str, str]]
 ) -> dict[str, dict[str, str]]:
-    """What came back, by text, in English and Japanese, the text itself kept as its
-    own language's. A number answered twice keeps its first whole translation; each
-    text not kept, and each stray number, is logged with why."""
+    """What came back, by text, in English and Japanese. A number answered twice keeps
+    its first whole translation; each text not kept is logged with why."""
     data = json_object(answer, "translations")
     if data is None:
         return {}
@@ -204,9 +205,11 @@ def parse_translations(
             continue
         source, _ = texts[number - 1]
         language = item.get("language")
-        both = {code: item.get(code) for code in ("en", "ja")}
-        if language in both:
-            both[language] = source
+        if not is_one_of(language, LANGUAGES):
+            why_not[number] = f"came back as {language!r}, not a language it knows"
+            continue
+        # Its own language keeps the text as it was, not the model's copy.
+        both = {code: item.get(code) for code in LANGUAGES} | {language: source}
         empty = [
             code
             for code, text in both.items()

@@ -5,6 +5,12 @@
 Options -Indexes
 DirectoryIndex index.php
 
+# index.php says how long each answer may be kept; the host's own Expires and
+# Cache-Control headers would contradict it.
+<IfModule mod_expires.c>
+ExpiresActive Off
+</IfModule>
+
 RewriteEngine On
 RewriteCond %{REQUEST_URI} !^/index\.php$
 RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/[A-Za-z0-9_-]+$

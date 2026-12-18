@@ -1,7 +1,5 @@
-"""Logging to dated files in the data folder.
-
-Logs record what the program did, errors and spending. They must never contain secrets
-(such as the API key) or the contents of anyone's letters.
+"""Logging to dated files in the data folder. Logs must never hold secrets (such as the
+API key) or what anyone's letters say.
 """
 
 import logging
@@ -14,8 +12,7 @@ LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 
 class DailyFileHandler(logging.Handler):
-    """Writes to logs/YYYY/YYYY-MM-DD.log, moving to a new file when the local date
-    changes."""
+    """Writes to logs/YYYY/YYYY-MM-DD.log, a new file each local day."""
 
     def __init__(self, logs_dir: Path) -> None:
         super().__init__()

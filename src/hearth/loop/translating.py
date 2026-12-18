@@ -1,5 +1,4 @@
-"""Translating what the pages show, in batches between ticks, what the mind is told
-and each new diary entry among it."""
+"""Translating what the pages show, in batches between ticks."""
 
 from datetime import datetime, timedelta
 
@@ -39,9 +38,8 @@ class Translating:
         self.translations.queue_diary([entry])
 
     def translate_if_due(self, now: datetime) -> None:
-        """Send the next batch, at most every TRANSLATE_EVERY (`now` is real time).
-        A whole batch that fails is sent again a text at a time, so only a text that
-        fails alone counts as failing."""
+        """Send the next batch, at most every TRANSLATE_EVERY of real time. A batch that
+        fails is retried a text at a time, so only a text that fails alone counts."""
         if self.translator is None or self.translations is None:
             return
         if (

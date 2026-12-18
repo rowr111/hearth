@@ -590,6 +590,12 @@ def test_the_noticeboard_card_offers_a_way_to_answer_each_pin(database):
     card = shown_cards(database)["board"]
     assert card["title"] == "The noticeboard"
     pins = {pin["said"]["text"]: pin for pin in card["items"]}
+    # Each by its id, so the page knows which it showed.
+    assert [pins[pin.text]["id"] for pin in (asked, wished, hummed)] == [
+        asked.id,
+        wished.id,
+        hummed.id,
+    ]
     assert pins["Who hums at night?"]["answer"] == {
         "href": f"/note?about={asked.id}",
         "text": "Answer this",
@@ -784,13 +790,15 @@ def test_the_terminal_card_shows_what_it_looked_up_newest_first(database):
     lookups = Lookups(conn)
     moss = Topic("question", "7", "why does moss grow?")
     wiki = Source("Moss - Wikipedia", "https://en.wikipedia.org/wiki/Moss")
+    # The same page's title at another address, as a mirror's.
+    mirror = Source("Moss - Wikipedia", "https://en.m.wikipedia.org/wiki/Moss")
     untitled = Source("https://example.org/moss", "https://example.org/moss")
     lookups.record(
         NOW - timedelta(hours=3),
         moss,
         "found",
         "Moss keeps damp in the shade.",
-        [wiki, untitled],
+        [wiki, mirror, untitled],
         searches=1,
         pages=1,
     )
@@ -801,7 +809,7 @@ def test_the_terminal_card_shows_what_it_looked_up_newest_first(database):
     card = shown_cards(database)["terminal"]
     assert card["title"] == "The old terminal"
     herons, moths, moss = card["items"]  # newest first
-    # What it found, and the titles of the pages it read.
+    # What it found, and the titles of the pages it read, each once.
     assert moss["topic"] == {"text": "why does moss grow?"}
     assert moss["at"] == town_moment(
         ENGLISH, NOW - timedelta(hours=3), ManualClock(NOW)
@@ -1157,8 +1165,12 @@ def test_the_writing_cabinet_shows_its_folders_and_what_it_took_out(database):
     def titles(folder):
         return [item["title"]["text"] for item in folder["items"]]
 
-    # Odds, now empty, is not shown; Notes is, for what is inside it.
+    # Odds, now empty, is not shown; Notes is, for what is inside it. Each by its
+    # id, as names translated alike can repeat.
+    ids = {folder.name: folder.id for folder in cabinet.folders()}
     notes, poems = card["folders"]
+    assert [notes["id"], poems["id"]] == [ids["Notes"], ids["Poems"]]
+    assert notes["folders"][0]["id"] == ids["Birds"]
     assert (notes["name"], titles(notes)) == ({"text": "Notes"}, [])
     [birds] = notes["folders"]
     assert (birds["name"], titles(birds), birds["folders"]) == (
@@ -1237,21 +1249,28 @@ def shelved_cards(database, tmp_path, japanese=False):
 def test_the_bookshelf_shows_what_it_reads_has_finished_and_copied_out(
     database, tmp_path
 ):
-    card, _, _, line, _ = shelved_cards(database, tmp_path)
+    card, walden, mittens, line, _ = shelved_cards(database, tmp_path)
     assert card["title"] == "The bookshelf"
+    # Each book with its key, as titles can repeat.
     assert card["reading"] == {
+        "key": walden.key,
         "title": "Walden",
         "by": "by Henry David Thoreau",
         "howFar": "50% of the way through",
     }
     assert card["finished"] == [
-        {"title": "Buying Mittens", "by": "by Niimi Nankichi", "times": None}
+        {
+            "key": mittens.key,
+            "title": "Buying Mittens",
+            "by": "by Niimi Nankichi",
+            "times": None,
+        }
     ]
     # By book, the last copied from first and open; each line in its own language.
     newest, older = card["notebook"]
-    assert [(book["title"], book["open"]) for book in (newest, older)] == [
-        ("Buying Mittens", True),
-        ("Walden", False),
+    assert [(book["key"], book["title"], book["open"]) for book in (newest, older)] == [
+        (mittens.key, "Buying Mittens", True),
+        (walden.key, "Walden", False),
     ]
     assert newest["count"] == ENGLISH.say("cards.books.lines", count=1)
     assert newest["lines"] == [

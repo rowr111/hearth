@@ -1,57 +1,47 @@
-// What it wrote, by title, each opening in a popup that asks hearth for its text.
+// Something it wrote, opened from its title in a popup that asks hearth for its
+// text.
 
+import { useState } from "react";
 import { writingPath } from "../asking/api";
 import { ASK_EVERY_MS, useAsked } from "../asking/asking";
 import type { WorksWords, WorkText, WrittenWork } from "../data/shared";
-import { SaidText, Sentence, Status } from "../shown/shown";
+import { SaidText } from "../shown/shown";
 
-// What it wrote, by title, with the line under each; a title opens it.
-export function WorkTitles({
-  works,
-  open,
-}: {
-  works: WrittenWork[];
-  open: (work: WrittenWork) => void;
-}) {
-  return (
-    <ul>
-      {works.map((work) => (
-        <li key={`${work.at.datetime} ${work.title.text}`}>
-          <button
-            type="button"
-            className="work-title"
-            onClick={() => open(work)}
-          >
-            <SaidText said={work.title} />
-          </button>
-          <Status>
-            <Sentence parts={work.status} />
-          </Status>
-        </li>
-      ))}
-    </ul>
-  );
+// The piece open, by its number, and the part chosen (null: the one it opens at).
+export type Reading = { number: number; part: number | null };
+
+// The piece open in a popup, if any: opened by its title, moved through its parts
+// (`go`), and closed. Its `top` changes with each part, so the popup shows each
+// from its start (see Popup).
+export function useReading() {
+  const [reading, setReading] = useState<Reading | null>(null);
+  return {
+    reading,
+    open: (work: WrittenWork) =>
+      setReading({ number: work.number, part: null }),
+    go: (part: number) => setReading((now) => now && { ...now, part }),
+    close: () => setReading(null),
+    top: reading && `${reading.number} ${reading.part}`,
+  };
 }
 
-// Something it wrote, asked for while open, at `part` (null: the one it opens at),
-// with buttons through a serial's parts.
+// Something it wrote, asked for while open, at the part chosen, with buttons
+// through a serial's parts.
 export function WorkReader({
-  number,
-  part,
+  reading,
   go,
   words,
 }: {
-  number: number;
-  part: number | null;
+  reading: Reading;
   go: (part: number) => void;
   words: WorksWords;
 }) {
-  const text = useAsked<WorkText>(writingPath(number), ASK_EVERY_MS);
+  const text = useAsked<WorkText>(writingPath(reading.number), ASK_EVERY_MS);
   if (!text) {
     return <p className="status">{words.opening}</p>;
   }
   const { parts } = text;
-  const at = part ?? text.shown;
+  const at = reading.part ?? text.shown;
   const shown = parts[at];
   if (!shown) {
     return null;

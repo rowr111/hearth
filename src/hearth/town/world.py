@@ -1,6 +1,5 @@
-"""The text world: what is true and which moves are on offer. The mind chooses one
-to three; the world carries each out or refuses it with a reason. Internal ids, such
-as place keys, never appear in what it writes, so none reach a prompt.
+"""The text world: what is true and which moves are on offer, carried out or refused
+with a reason. Internal ids, such as place keys, never appear in what it writes.
 """
 
 import logging
@@ -470,8 +469,7 @@ class Observation:
 
 @dataclass(frozen=True, slots=True)
 class _Look:
-    """What is true right now, worked out once for a whole look: the conditions, the
-    chores, and what it has had enough of."""
+    """What is true right now, worked out once for a whole look."""
 
     conditions: frozenset[str]
     chores: Mapping[str, ChoreState]
@@ -480,16 +478,14 @@ class _Look:
 
 @dataclass(frozen=True, slots=True)
 class OnOffer:
-    """The moves on offer right now, and what each walk among them leads to: the
-    activities on offer on arriving, by the walk's label."""
+    """The moves on offer now, and what each walk among them leads to, by its label."""
 
     moves: tuple[Move, ...]
     after: Mapping[str, tuple[Activity, ...]]
 
 
 class Circumstances(Protocol):
-    """What the world asks of things beyond it, each time it matters (see
-    Situation)."""
+    """What the world asks of things beyond it, each time it matters."""
 
     def conditions(self) -> frozenset[str]:
         """Which conditions are true, so a letter just read counts at once."""
@@ -520,47 +516,69 @@ class Circumstances(Protocol):
         ...
 
 
+class NoCircumstances:
+    """The circumstances of a world with no run: nothing known, every chore going."""
+
+    def conditions(self) -> frozenset[str]:
+        return frozenset()
+
+    def extras(self, place: str) -> Sequence[Activity]:
+        return ()
+
+    def weather(self) -> Weather | None:
+        return None
+
+    def chores(self) -> Mapping[str, ChoreState]:
+        return {}
+
+    def stale(self) -> frozenset[str]:
+        return frozenset()
+
+    def enough(self) -> frozenset[str]:
+        return frozenset()
+
+    def notices(self, place: str) -> Sequence[str]:
+        return ()
+
+
+NO_CIRCUMSTANCES = NoCircumstances()
+
+
 class World:
     def __init__(
         self,
         town: Town,
         clock: Clock,
         state: WorldState | None = None,
-        circumstances: Circumstances | None = None,
+        circumstances: Circumstances = NO_CIRCUMSTANCES,
     ) -> None:
         self.town = town
         self.clock = clock
         self.state = state if state is not None else WorldState(location=town.start)
-        # Without them: fixed conditions, every chore going, nothing else known.
         self._circumstances = circumstances
-        self._fixed_conditions: frozenset[str] = frozenset()
         # When the last move finished, so the next planned one starts then.
         self._free_since: datetime | None = None
 
     @property
     def stale(self) -> frozenset[str]:
         """The labels of the activities that feel stale today."""
-        around = self._circumstances
-        return around.stale() if around is not None else frozenset()
+        return self._circumstances.stale()
 
     @property
     def enough(self) -> frozenset[str]:
         """The labels of the activities it has had enough of for now."""
-        around = self._circumstances
-        return around.enough() if around is not None else frozenset()
+        return self._circumstances.enough()
 
     @property
     def chore_states(self) -> Mapping[str, ChoreState]:
         """How each of the town's chores stands right now."""
-        around = self._circumstances
-        known = around.chores() if around is not None else {}
+        known = self._circumstances.chores()
         return {key: known.get(key, "going") for key in self.town.chores}
 
     @property
     def weather(self) -> Weather | None:
         """The weather now, if it is known."""
-        around = self._circumstances
-        return around.weather() if around is not None else None
+        return self._circumstances.weather()
 
     @property
     def conditions(self) -> frozenset[str]:
@@ -569,10 +587,7 @@ class World:
 
     def _conditions_with(self, chores: Mapping[str, ChoreState]) -> frozenset[str]:
         """The conditions true right now, with the chores standing as `chores`."""
-        if self._circumstances is not None:
-            conditions = self._circumstances.conditions()
-        else:
-            conditions = self._fixed_conditions
+        conditions = self._circumstances.conditions()
         going = {
             self.town.chores[key].condition
             for key, state in chores.items()
@@ -585,18 +600,13 @@ class World:
         chores = self.chore_states
         return _Look(self._conditions_with(chores), chores, self.enough)
 
-    @conditions.setter
-    def conditions(self, value: frozenset[str]) -> None:
-        self._fixed_conditions = frozenset(value)
-
     @property
     def place(self) -> Place:
         return self.town.places[self.state.location]
 
     def activities_in(self, place: Place) -> tuple[Activity, ...]:
         """Everything that can be done in a place: the town's, then any added since."""
-        around = self._circumstances
-        extras = around.extras(place.key) if around is not None else ()
+        extras = self._circumstances.extras(place.key)
         return self.town.activities_in(place) + tuple(extras)
 
     @property
@@ -611,8 +621,7 @@ class World:
         return self._moves_at(self.clock.now(), self._look())
 
     def on_offer(self) -> OnOffer:
-        """The moves on offer right now and what follows each walk, from one look.
-        Nothing is on offer while busy."""
+        """The moves on offer and what follows each walk; nothing while busy."""
         return self._on_offer(self.clock.now(), self._look())
 
     def _on_offer(self, now: datetime, look: _Look) -> OnOffer:
@@ -636,9 +645,8 @@ class World:
         return self._start_next(self.clock.now())
 
     def possible_plan(self, labels: Sequence[str]) -> tuple[str, ...]:
-        """The plan up to its first impossible move, each judged where and when the
-        moves before leave it (conditions as now). Before it walks, an activity one
-        walk away gets that walk put in front. At most MAX_MOVES_PER_CHOICE moves."""
+        """The plan up to its first impossible move, each judged where the one before
+        leaves it; an activity a walk away gets that walk put in front."""
         place, at, kept = self.place, self.clock.now(), []
         look = self._look()
         walked = False
@@ -700,39 +708,35 @@ class World:
         now = self.clock.now()
         local = to_local(now)
         place = self.place
-        underway = self.state.underway
-        if underway is None:
-            doing = "You are not doing anything in particular."
-        else:
-            left = (underway.ends_at - now).total_seconds() / 60
-            doing = f"You are {underway.move.doing}, with {minutes_text(left)} to go."
-        paths = [
-            f"{self.town.places[key].go_label} ({minutes_text(minutes)})"
-            for key, minutes in place.exits.items()
-        ]
         look = self._look()
         offered = self._on_offer(now, look)
-        here = {move.label for move in offered.moves}
-        onward = tuple(
-            (walk, tuple(move.label for move in then if move.label not in here))
-            for walk, then in offered.after.items()
-        )
+        weather = self.weather
         return Observation(
             time=self._time_text(local, look.chores),
             place=f"You are {place.where}. {place.description}",
             things=tuple(place.things),
-            paths=f"From here you can {join(paths, last=' or ')}." if paths else "",
-            doing=doing,
+            paths=self._paths_text(place),
+            doing=self._doing_text(now),
             outcomes=tuple(outcome.describe() for outcome in self.state.outcomes),
             moves=tuple(move.label for move in offered.moves),
-            weather=(
-                weather.describe(daylight=not is_night(local))
-                if (weather := self.weather)
-                else ""
-            ),
+            weather=weather.describe(daylight=not is_night(local)) if weather else "",
             notices=tuple(self._notices(look.chores)),
-            onward=onward,
+            onward=_onward(offered),
         )
+
+    def _doing_text(self, now: datetime) -> str:
+        underway = self.state.underway
+        if underway is None:
+            return "You are not doing anything in particular."
+        left = (underway.ends_at - now).total_seconds() / 60
+        return f"You are {underway.move.doing}, with {minutes_text(left)} to go."
+
+    def _paths_text(self, place: Place) -> str:
+        paths = [
+            f"{self.town.places[key].go_label} ({minutes_text(minutes)})"
+            for key, minutes in place.exits.items()
+        ]
+        return f"From here you can {join(paths, last=' or ')}." if paths else ""
 
     def _time_text(self, local: datetime, states: Mapping[str, ChoreState]) -> str:
         """The day, its part and the time (none while a chore that keeps time is out,
@@ -761,8 +765,7 @@ class World:
                 notices.append(chore.gone)
         for doing in self._doings(self.stale):
             notices.append(f"After so much {doing} yesterday, it feels stale today.")
-        if self._circumstances is not None:
-            notices += self._circumstances.notices(self.state.location)
+        notices += self._circumstances.notices(self.state.location)
         return notices
 
     def _doings(self, labels: frozenset[str]) -> list[str]:
@@ -795,9 +798,8 @@ class World:
     def activities_on_offer(
         self, place: Place, moment: datetime, look: _Look | None = None
     ) -> list[Activity]:
-        """What can be done at a place at a moment: its activities (its crafts too)
-        for that part of the day whose conditions hold, but what it had enough of.
-        `look` is what is true now, if worked out already."""
+        """What can be done at `place` at `moment` (its crafts too), but what it has had
+        enough of; `look` is what is true now, if worked out already."""
         part = part_of_day(moment)
         look = look or self._look()
         return [
@@ -860,6 +862,15 @@ class World:
             if any(activity.label == label for activity in self.activities_in(place)):
                 return f"you can only do that {place.where}"
         return "that is not something you can do right now"
+
+
+def _onward(offered: OnOffer) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """What each walk leads to that is not on offer here, by the walk's label."""
+    here = {move.label for move in offered.moves}
+    return tuple(
+        (walk, tuple(move.label for move in then if move.label not in here))
+        for walk, then in offered.after.items()
+    )
 
 
 def _ends_at(move: Move, at: datetime) -> datetime:

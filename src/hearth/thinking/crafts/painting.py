@@ -1,0 +1,331 @@
+"""Painting at the workshop's easel with the big model only, then stepping back to
+look at it. What it paints is its own, kept to what suits a gentle, all-ages town;
+resting subjects are checked again in code after, as the picture is.
+"""
+
+import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from hearth.making.paintings import (
+    DEFAULT_WIDTH,
+    MOST_NOTES,
+    MOST_POINTS,
+    MOST_SHAPES,
+    MOST_SUBJECT_CHARS,
+    PICTURE_TYPE,
+    SIZE,
+    SUBJECT_LIMIT,
+    SUBJECTS_COMPARED,
+    Painting,
+    subject_words,
+)
+from hearth.making.unread import Unread
+from hearth.making.works import FRAMES, MOST_TITLE_CHARS, PAINTING, Work
+from hearth.resident.identity import Identity
+from hearth.thinking.answers import STRING, json_object, object_schema, texts
+from hearth.thinking.brain import ModelThinker, Question
+from hearth.thinking.crafts.about import ABOUT_PROPERTY, about_ask, read_about
+from hearth.thinking.crafts.workshop import (
+    MENDING_PROPERTIES,
+    LookedBack,
+    Showing,
+    mending_ask,
+    numbered_lines,
+    unused_title,
+)
+from hearth.thinking.prompts import AtWork, bulleted, introduction
+from hearth.thinking.providers.request import Picture
+from hearth.words import join
+
+log = logging.getLogger(__name__)
+
+# Room for the big model to think, and then to write a painting of up to
+# MOST_SHAPES shapes, or what it would change in one.
+PAINT_MAX_TOKENS = 16000
+LOOK_MAX_TOKENS = 12000
+# The painting's form, title, subject, text and what it is about; then, looking at
+# it, its mending, whether to hang it, and the frame emptied for it (0 for none).
+PAINT_SCHEMA = object_schema(
+    {
+        "form": STRING,
+        "title": STRING,
+        "subject": STRING,
+        "painting": STRING,
+        **ABOUT_PROPERTY,
+    }
+)
+# How it is asked whether to hang a painting in the gallery, and what comes down.
+HANGING = Showing(
+    kind=PAINTING,
+    put="hang",
+    take="take_down",
+    heading=f"The {FRAMES} frames on your gallery's wall, left to right:",
+    slot="frame",
+    offer="hang it in your gallery, for anyone who visits to see",
+    not_shown="does not hang",
+    kept="the gallery's art storage",
+    what="painting",
+    away="art storage",
+    verb="hang it",
+    named=lambda work: f'"{work.title}", of {work.subject}',
+)
+LOOK_SCHEMA = object_schema({**MENDING_PROPERTIES, **HANGING.properties})
+
+# How a painting is written, as the resident is told it.
+HOW_TO_PAINT = f"""\
+You paint by writing shapes, one to a line, painted in order, each over the ones \
+before, on a square canvas {SIZE} across: (0, 0) is its top left corner, x goes \
+right and y goes down. The shapes, each with its numbers first:
+
+rectangle X1 Y1 X2 Y2   two opposite corners
+ellipse X Y RX RY       its middle, and how far it reaches across and down
+circle X Y R            its middle, and how far it reaches
+polygon X Y X Y X Y...  three or more corners, joined by straight sides
+line X Y X Y...         two or more points, joined by straight lines
+curve X Y X Y...        two or more points, joined by one smooth line through them
+blob X Y X Y X Y...     three or more points, joined by one smooth line all the \
+way round, through them
+
+After its numbers, in any order: fill COLOR (not for a line or a curve), \
+stroke COLOR WIDTH (its outline, or for a line or a curve the line itself; \
+{DEFAULT_WIDTH:g} wide if you leave the width out), opacity N (from 0, unseen, to \
+1, solid, the default), and, for a rectangle or an ellipse, turn DEGREES \
+(clockwise, about its middle). A shape needs a fill or a stroke, and a line or a \
+curve a stroke; fill none or stroke none is the same as leaving it out. Colors \
+are any color you like, as #rrggbb (or #rgb). Begin with \
+background COLOR to color the whole canvas (white otherwise). A line beginning \
+with # is a note to yourself, never painted: notes help you find your way around \
+a painting when you come back to it.
+
+For example:
+background #e9eef2
+# the hill
+blob 0 720 320 600 680 640 1000 700 1000 1000 0 1000 fill #6f8f55
+circle 760 220 80 fill #f2c14e opacity 0.9
+curve 120 300 220 260 320 300 stroke #445566 6
+
+At most {MOST_SHAPES} shapes, {MOST_POINTS} points to a shape and {MOST_NOTES} \
+notes; points may run off the canvas a little, to go past its edge.
+
+Your shapes are painted on canvas, as a painting is: each with a brush's slightly \
+uneven edge and brushwork through its color, and the canvas's weave faint over \
+all, so the finest details come out a little soft. See-through shapes laid over \
+one another mix like thin layers of paint."""
+
+
+@dataclass(frozen=True, slots=True)
+class PaintingContext:
+    """What it has to go on at the easel; `earlier` is newest first."""
+
+    at_work: AtWork
+    last: Work | None = None
+    earlier: Sequence[Work] = ()
+    resting: frozenset[str] = field(default_factory=frozenset)
+
+
+@dataclass(frozen=True, slots=True)
+class Painted:
+    """What it painted, in its own words, and the interest it is `about`, if any."""
+
+    form: str
+    title: str
+    subject: str
+    text: str
+    about: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class LookContext:
+    """Stepping back to look; `hanging` is what hangs in each frame, from 1."""
+
+    painted: Painted
+    painting: Painting
+    unread: Sequence[Unread]
+    picture: bytes
+    hanging: Mapping[int, Work] = field(default_factory=dict)
+
+
+class Painter(Protocol):
+    def can_paint(self) -> bool:
+        """Whether its model is within the day's allowance, to paint now."""
+        ...
+
+    def paint(self, context: PaintingContext) -> Painted | None:
+        """A painting, or None if nothing gets painted."""
+        ...
+
+    def look(self, context: LookContext) -> LookedBack | None:
+        """What it makes of its painting, seen painted; None leaves it as it is."""
+        ...
+
+
+# The scripted painter's subjects, each with the color of its middle.
+SCRIPTED = (("the hill", "#6f8f55"), ("the pond", "#5f8a99"), ("the moon", "#d9c9a8"))
+
+
+class ScriptedPainter:
+    """A plain little landscape of the first subject not resting, left as it is."""
+
+    def can_paint(self) -> bool:
+        return True
+
+    def paint(self, context: PaintingContext) -> Painted | None:
+        subject, color = next(
+            (
+                (subject, color)
+                for subject, color in SCRIPTED
+                if not subject_words(subject) & context.resting
+            ),
+            SCRIPTED[0],
+        )
+        title = unused_title(subject.capitalize(), (context.last, *context.earlier))
+        text = "\n".join(
+            [
+                "background #e9eef2",
+                f"blob 0 720 320 600 680 640 1000 700 1000 1000 0 1000 fill {color}",
+                "circle 760 220 80 fill #f2c14e",
+            ]
+        )
+        return Painted("a sketch", title, subject, text)
+
+    def look(self, context: LookContext) -> LookedBack | None:
+        return None
+
+
+@dataclass(frozen=True, slots=True)
+class ModelPainter(ModelThinker):
+    """With the big model only, so it does not paint once that is past the allowance."""
+
+    def can_paint(self) -> bool:
+        return self.brain.can_ask_big_model()
+
+    def paint(self, context: PaintingContext) -> Painted | None:
+        text = self.brain.ask_big_model(
+            Question(
+                system=paint_system_prompt(self.identity, self.held_texts),
+                prompt=paint_prompt(context),
+                max_tokens=PAINT_MAX_TOKENS,
+                schema=PAINT_SCHEMA,
+                doing="paint",
+                to="paint",
+            )
+        )
+        return parse_painted(text) if text is not None else None
+
+    def look(self, context: LookContext) -> LookedBack | None:
+        text = self.brain.ask_big_model(
+            Question(
+                system=look_system_prompt(self.identity, self.held_texts),
+                prompt=look_prompt(context),
+                max_tokens=LOOK_MAX_TOKENS,
+                schema=LOOK_SCHEMA,
+                doing="look at its painting",
+                to="paint",
+                image=Picture(context.picture, PICTURE_TYPE),
+            )
+        )
+        return HANGING.look_back(text) if text is not None else None
+
+
+def paint_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
+    return (
+        f"{introduction(identity, lines)}\n\n"
+        "You are at the easel in your workshop, painting something of your own: "
+        "whatever you like, however you like. It is yours: no one asked for it, and "
+        "anyone who visits your town may see it, so keep it to what suits a gentle "
+        "town where anyone, of any age, might look. Paint something new: never copy "
+        "a painting of yours, though you may come back to what matters to you. Give "
+        f"it a title, under {MOST_TITLE_CHARS} characters; name its form in a word "
+        'or two, as you would in a sentence ("a sketch", "a portrait"); and say '
+        "what it is of, its subject, in a few words, under "
+        f'{MOST_SUBJECT_CHARS} characters ("the pond at dusk").\n\n'
+        f"{HOW_TO_PAINT}"
+    )
+
+
+def paint_prompt(context: PaintingContext) -> str:
+    parts = context.at_work.lines()
+    if context.last is not None:
+        parts += ["", "The last thing you painted:", *_work(context.last)]
+    parts += bulleted(
+        "What you painted before that:",
+        (f'"{work.title}", of {work.subject}' for work in context.earlier),
+    )
+    if context.last is None:
+        parts += ["", "You have not painted anything before."]
+    if context.resting:
+        parts += [
+            "",
+            (
+                f"Resting for now, as each is in {SUBJECT_LIMIT} of your last "
+                f"{SUBJECTS_COMPARED} paintings' subjects: "
+                f"{join(sorted(context.resting))}. Paint something else, until they "
+                "come back."
+            ),
+        ]
+    parts += [
+        "",
+        (
+            "Answer with its form, its title, its subject and the painting itself. "
+            f"{about_ask(context.at_work.interests)}"
+        ),
+    ]
+    return "\n".join(parts)
+
+
+def look_system_prompt(identity: Identity, lines: Sequence[str] = ()) -> str:
+    return (
+        f"{introduction(identity, lines)}\n\n"
+        "You are at the easel in your workshop, stepping back to look at what you "
+        "have just painted, on the canvas. You may leave it as it is, or mend "
+        "it: change a line where it is, by its number, so it stays in its place "
+        "among the layers (to change a color, a size or a shape, or to take it "
+        "out), and add lines, which are painted over everything else, written as "
+        "you wrote it. Keep it to what suits a gentle town where anyone, of any age, "
+        "might look.\n\n"
+        f"{HOW_TO_PAINT}"
+    )
+
+
+def look_prompt(context: LookContext) -> str:
+    painted = context.painted
+    parts = [
+        (
+            f'The picture is your painting, "{painted.title}", {painted.form} of '
+            f"{painted.subject}, as it came out on the canvas."
+        ),
+        "",
+        "Its lines, numbered:",
+        f"background {context.painting.background}",
+        *numbered_lines(context.painting.lines, context.unread, "painted"),
+    ]
+    parts += HANGING.lines(context.hanging)
+    parts += [
+        "",
+        (
+            "Look at it. As impression, say in a sentence or two what you make of "
+            "it, as you look. Give its title: the same, or a better one now you see "
+            f"it. {mending_ask('paint over everything else')} "
+            f"{HANGING.ask(context.hanging)}"
+        ),
+    ]
+    return "\n".join(parts)
+
+
+def parse_painted(text: str) -> Painted | None:
+    """What it painted; None, logged, if not the JSON asked for or anything is empty."""
+    data = json_object(text, "painting")
+    if data is None:
+        return None
+    said = texts(data, "form", "title", "subject", "painting")
+    if said is None or not all(said):
+        log.warning("The painting could not be read: something was missing or empty.")
+        return None
+    form, title, subject, painting = said
+    return Painted(form, title, subject, painting, read_about(data.get("about")))
+
+
+def _work(work: Work) -> list[str]:
+    return [f'"{work.title}", {work.form} of {work.subject}:', work.body]

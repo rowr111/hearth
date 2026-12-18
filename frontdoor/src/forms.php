@@ -4,38 +4,35 @@ declare(strict_types=1);
 
 /*
  * The forms the front door takes, for hearth to do: the owner's (QUEUE_KINDS), and a
- * friend's, who may only leave a note or a gift (FRIEND_KINDS), which hearth leaves
- * as theirs whatever it says it is from. A form is taken only from a device someone
- * is logged in on, from the front door's own page, as JSON, and queued for hearth
- * (see store), answered at once with the item's id (202); the app asks for hearth's
- * answer at ANSWER_PATH until it comes (see owner).
+ * friend's note or gift (FRIEND_KINDS), left as theirs whatever it says it is from.
+ * A form is taken only from a device someone is logged in on, from the front door's
+ * own page, as JSON, and only while hearth is in touch (see hearth_away), so none
+ * waits in the queue for a hearth that is not there; it is queued (see store) and
+ * answered at once with the item's id (202), and the app asks for hearth's answer
+ * at ANSWER_PATH (see owner).
  *
- * A friend's note or gift is counted first, as hearth counts notes: once they have
- * left as many of that kind in a day as hearth says a friend may (see a_day),
- * another is refused here (429), before anything reaches hearth or costs anything;
- * and so is one of the day's gifts they left already (409), as each may be left
- * once. Until hearth has said how many, none is taken. The front door marks the
- * gifts they left in their own gift form, and says so in it once they have left as
- * many as they may (see their_gift_form), as hearth never learns who left a gift
- * anonymously. And a friend's forms, as logging in is, are limited to so many tries
- * from one network address in a few minutes (see may_try); the owner's are not.
+ * A friend's note or gift is counted first: past as many of that kind in a day as
+ * hearth says a friend may (see a_day), another is refused here (429), and so is
+ * one of the day's gifts they left already (409); until hearth has said how many,
+ * none is taken. Their own gift form is marked so (see their_gift_form), as hearth
+ * never learns who left a gift anonymously. A friend's forms are also limited to so
+ * many tries from one network address (see may_try).
  *
  * The owner's forms are signed on their own devices, as only hearth can check (see
  * hearth's frontdoor/devices.py), so the front door does none of what they ask
- * itself: a friend whose invite the owner revokes here is cut off once hearth has
- * revoked it, and names them so at its next turn at the queue (see exchange).
+ * itself.
  */
 
 namespace FrontDoor;
 
 /**
- * Take a form the owner's page, or a friend's, sent to `$path` (one of QUEUE_KINDS):
- * queued for hearth, and answered at once with its id; or refused, with nothing
- * said, so the app says it could not be sent, or, for a friend who may not leave it
- * now (see friend_refusal), or a device with as much waiting as it may have (see
- * enqueue), saying why. Its fields are as hearth takes the app's
- * forms (a JSON object of text, MOST_FIELDS at most, a gift's offering written as
- * OFFERING_ID says), the token hearth's own page sends them with left out.
+ * Take a form sent to `$path` (one of QUEUE_KINDS): queued for hearth, and answered
+ * at once with its id and what to say while it waits (202); or refused, with
+ * nothing said (the app says it could not be sent), or saying why: for a friend
+ * who may not leave it now (see friend_refusal), a device with as much waiting as
+ * it may have (see enqueue), or while hearth is away (503). Its fields are as
+ * hearth takes the app's forms, the token hearth's own page sends them with left
+ * out.
  */
 function take_form(array $config, string $path): void
 {
@@ -75,6 +72,10 @@ function take_form(array $config, string $path): void
         respond(503, JSON, '{}');
         return;
     }
+    if (hearth_away($config)) {
+        refuse_form($config, $language, 'away', 503);
+        return;
+    }
     $store = open_store($config);
     try {
         $taken = whole($store, function () use ($store, $path, $language, $fields, $visitor, $friend, $most): array {
@@ -95,7 +96,8 @@ function take_form(array $config, string $path): void
         refuse_form($config, $language, $taken['refused']['key'], $taken['refused']['status']);
         return;
     }
-    respond(202, JSON, json_encode($taken, JSON_THROW_ON_ERROR));
+    $waiting = door_words($config, $language)['waiting'];
+    respond(202, JSON, json_encode([...$taken, 'waiting' => $waiting], JSON_THROW_ON_ERROR));
 }
 
 /**

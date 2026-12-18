@@ -73,6 +73,11 @@ def offered(world):
     return [move.label for move in world.offered_moves()]
 
 
+def holding(*conditions):
+    """Circumstances where just `conditions` hold."""
+    return Given(conditions_now=lambda: frozenset(conditions))
+
+
 # --- The definition ---------------------------------------------------------------
 
 
@@ -524,11 +529,10 @@ def test_an_unknown_kind_of_writing_is_a_mistake():
 
 
 def test_an_activity_needing_a_condition_is_offered_only_while_it_holds():
-    town = load_town()
-    world = World(town, ManualClock(AFTERNOON))
-    assert "read the old diary" not in offered(world)
-    world.conditions = frozenset({"older diary"})
-    assert "read the old diary" in offered(world)
+    town, clock = load_town(), ManualClock(AFTERNOON)
+    assert "read the old diary" not in offered(World(town, clock))
+    holds = World(town, clock, circumstances=holding("older diary"))
+    assert "read the old diary" in offered(holds)
 
 
 def test_choosing_it_without_the_condition_is_refused_with_a_reason():
@@ -552,27 +556,26 @@ def test_unknown_readings_and_conditions_are_mistakes(field, value):
 
 
 def test_the_mailbox_is_checked_only_when_mail_is_waiting():
-    town = load_town()
-    world = World(town, ManualClock(AFTERNOON))
-    assert "check the mailbox" not in offered(world)
-    world.conditions = frozenset({"mail waiting"})
-    assert "check the mailbox" in offered(world)
+    town, clock = load_town(), ManualClock(AFTERNOON)
+    assert "check the mailbox" not in offered(World(town, clock))
+    holds = World(town, clock, circumstances=holding("mail waiting"))
+    assert "check the mailbox" in offered(holds)
 
 
 def test_a_reply_is_offered_only_when_a_letter_waits_for_an_answer():
-    town = load_town()
-    world = World(town, ManualClock(AFTERNOON))
-    assert "write a reply" not in offered(world)
-    world.conditions = frozenset({"letter to answer"})
-    assert "write a reply" in offered(world)
+    town, clock = load_town(), ManualClock(AFTERNOON)
+    assert "write a reply" not in offered(World(town, clock))
+    holds = World(town, clock, circumstances=holding("letter to answer"))
+    assert "write a reply" in offered(holds)
 
 
 def test_the_noticeboard_moves_need_room_or_something_pinned():
-    town = load_town()
-    world = World(town, ManualClock(AFTERNOON), WorldState(location="garden"))
+    town, clock = load_town(), ManualClock(AFTERNOON)
+    world = World(town, clock, WorldState(location="garden"))
     assert "pin something on the noticeboard" not in offered(world)
     assert "take something down from the noticeboard" not in offered(world)
-    world.conditions = frozenset({"room on the board", "something pinned"})
+    holds = holding("room on the board", "something pinned")
+    world = World(town, clock, WorldState(location="garden"), holds)
     assert "pin something on the noticeboard" in offered(world)
     assert "take something down from the noticeboard" in offered(world)
 
@@ -615,16 +618,15 @@ KEEP = {
 }
 
 
-def anywhere_world(*anywhere):
+def anywhere_world(*anywhere, holds=()):
     data = copy.deepcopy(SMALL)
     data["anywhere"] = list(anywhere)
     clock = ManualClock(AFTERNOON)
-    return World(parse_town(data), clock), clock
+    return World(parse_town(data), clock, circumstances=holding(*holds)), clock
 
 
 def test_activities_possible_anywhere_are_offered_in_every_place():
-    world, clock = anywhere_world(KEEP)
-    world.conditions = frozenset({"holding a find"})
+    world, clock = anywhere_world(KEEP, holds=["holding a find"])
     assert "keep what you found" in [m.label for m in world.offered_moves()]
     world.choose(["go to the shed"])
     clock.advance(timedelta(minutes=4))
@@ -636,7 +638,6 @@ def test_activities_possible_anywhere_are_offered_in_every_place():
 
 def test_activities_possible_anywhere_still_need_their_condition():
     world, _ = anywhere_world(KEEP)
-    world.conditions = frozenset()
     assert "keep what you found" not in [m.label for m in world.offered_moves()]
     world.choose(["keep what you found"])
     [outcome] = world.state.outcomes

@@ -43,6 +43,13 @@ it("tells onClose when the browser closes it, as on Escape", () => {
   expect(onClose).toHaveBeenCalledOnce();
 });
 
+it("closes as it is taken off the page while open, so the focus goes back", () => {
+  const { unmount } = render(poem(() => {}));
+  const closing = vi.spyOn(dialog(), "close");
+  unmount();
+  expect(closing).toHaveBeenCalledOnce();
+});
+
 it("goes back to its start when what it shows changes", () => {
   const onClose = vi.fn();
   const { rerender } = render(poem(onClose));

@@ -1,12 +1,6 @@
-"""People: who may write to the resident, and how it knows them.
-
-The owner is always KEEPER, called what the identity file says. Everyone else has an
-invite: an internal UUID, never shown, and the username they chose, known to the
-resident and every visitor. A username is letters and digits of any language, with a
-single space, hyphen or underscore between them, never standing for someone else
-("you", "someone"), sounding like hearth ("system") or holding "keeper"; names are
-compared folded (see words.fold), so no two people share one. A revoked invite is
-revoked for good, and its person keeps their name.
+"""People: who may write to the resident. The owner is always KEEPER; everyone else
+has an invite, with an internal id never shown and a username anyone may see, unique
+as compared folded. A revoked invite is revoked for good.
 """
 
 import re
@@ -34,9 +28,8 @@ OWNERS_WORD = "keeper"
 
 
 class PersonError(ValueError):
-    """A username cannot be saved as it is. `reason` ("too_short", "too_long",
-    "characters", "refused", "taken") lets a page say why in its own language; the
-    message is for the log."""
+    """A username that cannot be saved. `reason` lets a page say why in its language;
+    the message is for the log."""
 
     def __init__(self, message: str, reason: str) -> None:
         super().__init__(message)
@@ -45,8 +38,7 @@ class PersonError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Person:
-    """A person with an invite. `id` is internal and never shown. `revoked_at` is
-    when the owner revoked their invite, if they have."""
+    """A person with an invite; `id` is internal and never shown."""
 
     id: str
     username: str
@@ -54,9 +46,8 @@ class Person:
     revoked_at: datetime | None = None
 
 
-# Names no one may choose, as folded: words that stand for someone else in what the
-# resident is told, or that would sound like hearth's own voice, since a username
-# goes into its prompts and is shown to everyone.
+# Names no one may choose, as folded: words that stand for someone else or sound like
+# hearth's own voice, as a username goes into its prompts and is shown to everyone.
 REFUSED = frozenset(
     fold(name)
     for name in (
@@ -101,9 +92,8 @@ REFUSED = frozenset(
 
 
 def clean_username(text: str, taken: Collection[str] = ()) -> str:
-    """The username as it is saved (in one form, NFKC, without spaces around it),
-    or PersonError if it cannot be one. `taken` are names no one may choose besides
-    REFUSED, such as the resident's own and the owner's."""
+    """The username as saved (NFKC, stripped), or PersonError if it cannot be one.
+    `taken` are names refused besides REFUSED, such as the resident's own."""
     name = unicodedata.normalize("NFKC", text).strip()
     if len(name) < MIN_USERNAME_CHARS:
         raise PersonError(
@@ -132,8 +122,7 @@ def clean_username(text: str, taken: Collection[str] = ()) -> str:
 
 
 def name_of(person: str, known: Mapping[str, str]) -> str:
-    """How a person is named to the resident, from everyone it knows (`known`, by
-    internal key, see People.known): anyone it has no name for as "someone"."""
+    """How a person is named to the resident, by `known`; "someone" if unnamed."""
     return known.get(person, SOMEONE)
 
 
@@ -145,8 +134,7 @@ class People:
         self.taken = taken
 
     def add(self, username: str, at: datetime) -> Person:
-        """Save a new person, who came at `at`, under `username`. Raises
-        PersonError if the username cannot be one, or is someone else's."""
+        """Save a new person as `username`; PersonError if it is refused or taken."""
         name = clean_username(username, self.taken)
         try:
             with transaction(self.conn):
@@ -167,8 +155,7 @@ class People:
         return found[0] if found else None
 
     def friend(self, person_id: str) -> Person | None:
-        """The person with the internal key `person_id`, if there is one and their
-        invite is not revoked."""
+        """The person `person_id`, if there is one and their invite is not revoked."""
         person = self.get(person_id)
         return person if person is not None and person.revoked_at is None else None
 

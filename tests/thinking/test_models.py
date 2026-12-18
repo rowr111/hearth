@@ -69,9 +69,9 @@ def test_a_free_provider_needs_an_address_and_its_models_from_env():
     models = parse_models(LISTED)
     with pytest.raises(ModelsError, match="HEARTH_PROVIDER_ADDRESS"):
         models.choose("local", "qwen", "qwen")
-    with pytest.raises(ModelsError, match="no writing model.*HEARTH_WRITING_MODEL"):
+    with pytest.raises(ModelsError, match=r"no writing model.*HEARTH_WRITING_MODEL"):
         models.choose("local", address="http://localhost:1234/v1")
-    with pytest.raises(ModelsError, match="no routine model.*HEARTH_ROUTINE_MODEL"):
+    with pytest.raises(ModelsError, match=r"no routine model.*HEARTH_ROUTINE_MODEL"):
         models.choose("local", "qwen", address="http://localhost:1234/v1")
     chosen = models.choose("local", "qwen-9b", "qwen-4b", "http://localhost:1234/v1")
     assert (chosen.writing, chosen.routine) == ("qwen-9b", "qwen-4b")
@@ -137,13 +137,15 @@ def test_a_model_chosen_without_prices_is_refused(chosen, setting):
 
 
 def test_a_provider_not_listed_is_refused_naming_the_choices():
-    with pytest.raises(ModelsError, match="HEARTH_PROVIDER is 'gemini'.*claude, local"):
+    with pytest.raises(
+        ModelsError, match=r"HEARTH_PROVIDER is 'gemini'.*claude, local"
+    ):
         parse_models(LISTED).choose("gemini")
 
 
 @pytest.mark.parametrize("provider", [None, ""])
 def test_no_provider_is_assumed(provider):
-    with pytest.raises(ModelsError, match="HEARTH_PROVIDER is not set.*claude, local"):
+    with pytest.raises(ModelsError, match=r"HEARTH_PROVIDER is not set.*claude, local"):
         parse_models(LISTED).choose(provider)
 
 

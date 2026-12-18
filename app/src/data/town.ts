@@ -13,6 +13,7 @@ import type {
   Said,
   Thought,
   Time,
+  TuneWords,
   WorksWords,
   WrittenWork,
 } from "./shared";
@@ -140,23 +141,23 @@ export type TownCards = {
     title: string;
     items: PlayedWork[];
     nothing: string;
-    play: string;
-    stop: string;
     close: string;
-  };
-  crate: ByMonth<PlayedWork> & { play: string; stop: string };
+  } & TuneWords;
+  crate: ByMonth<PlayedWork> & TuneWords;
   // The den's bookshelf, in a popup: the book it is reading, those it finished,
-  // and its notebook of loved lines by book, the latest first and open.
+  // and its notebook of loved lines by book, the latest first and open. Each book
+  // has its key, as titles can repeat.
   books: {
     title: string;
     readingHeading: string;
-    reading: { title: string; by: string; howFar: string } | null;
+    reading: (Book & { howFar: string }) | null;
     nothingReading: string;
     finishedHeading: string;
-    finished: { title: string; by: string; times: string | null }[];
+    finished: (Book & { times: string | null })[];
     nothingFinished: string;
     notebookHeading: string;
     notebook: {
+      key: string;
       title: string;
       count: string;
       open: boolean;
@@ -204,9 +205,13 @@ export type GiftForm = FormsData & {
   spent?: string;
 };
 
-// One of the cabinet's folders, by its name: its pieces, newest first, and the
-// folders inside it (none, for a folder inside another).
+// A book on the bookshelf: its key, its title and who wrote it.
+type Book = { key: string; title: string; by: string };
+
+// One of the cabinet's folders, by its id and name: its pieces, newest first, and
+// the folders inside it (none, for a folder inside another).
 export type WritingFolder = {
+  id: number;
   name: Said;
   items: WrittenWork[];
   folders: WritingFolder[];

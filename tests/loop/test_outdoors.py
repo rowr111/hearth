@@ -9,8 +9,8 @@ from hearth import storage
 from hearth.loop.outdoors import WOKEN_REST
 from hearth.state import WEATHER
 from hearth.storage import parse_db_time
-from hearth.thinking.happener import ScriptedHappener
 from hearth.thinking.mind import ScriptedMind
+from hearth.thinking.town.happener import ScriptedHappener
 from hearth.town.chores import Chores
 from hearth.town.clock import ManualClock, Pace, TownClock
 from hearth.town.happenings import MIN_GAP, Happening

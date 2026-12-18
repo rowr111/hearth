@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   renderHook,
@@ -102,16 +103,44 @@ it("opens the menu from its button, and closes it on a page, elsewhere or Escape
   expect(open()).toBe(false);
 });
 
-it("offers each language, coming back to the page it is on", async () => {
-  showAt("/details");
+it("offers each language, coming back to the page it is on, as it is open", async () => {
+  showAt("/details?q=moss&month=2026-11");
   const japanese = await screen.findByText(JAPANESE);
-  expect(japanese.getAttribute("href")).toBe("/language?to=ja&back=%2Fdetails");
+  const back = new URL(japanese.getAttribute("href") ?? "", "http://here")
+    .searchParams;
+  expect(back.get("to")).toBe("ja");
+  expect(back.get("back")).toBe("/details?q=moss&month=2026-11");
   expect(japanese.getAttribute("hreflang")).toBe("ja");
   expect(japanese.getAttribute("aria-current")).toBeNull();
   const english = screen.getByRole("link", { name: "ENG" });
   expect(english.getAttribute("aria-current")).toBe("true");
   const summary = document.querySelector(".languages summary");
   expect(summary?.getAttribute("aria-label")).toBe("Language: English");
+});
+
+it("closes the language picker on a click elsewhere or Escape", async () => {
+  showAt("/details");
+  await screen.findByText(JAPANESE);
+  const picker = document.querySelector<HTMLDetailsElement>(".languages");
+  const summary = picker?.querySelector("summary");
+  if (!picker || !summary) {
+    throw new Error("no language picker");
+  }
+  // Opened from its summary, once the browser's toggle event has come.
+  const open = async () => {
+    const toggled = new Promise((done) =>
+      picker.addEventListener("toggle", done, { once: true }),
+    );
+    fireEvent.click(summary);
+    await act(() => toggled);
+    expect(picker.open).toBe(true);
+  };
+  await open();
+  fireEvent.click(screen.getByText("The page"));
+  expect(picker.open).toBe(false);
+  await open();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(picker.open).toBe(false);
 });
 
 it("goes to another of the app's pages without loading anything", async () => {
@@ -295,6 +324,22 @@ it("loads the page again once hearth gives another version, at the next page", (
   expect(reload).not.toHaveBeenCalled();
   rerender({ version: "second", pathname: "/" });
   expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it("counts a version other than the one the page names as new from the first frame", () => {
+  const reload = vi.mocked(reloadPage);
+  const named = document.createElement("meta");
+  named.name = "hearth-version";
+  named.content = "first";
+  document.head.append(named);
+  try {
+    const { rerender } = reloading();
+    rerender({ version: "second", pathname: "/" });
+    rerender({ version: "second", pathname: "/details" });
+    expect(reload).toHaveBeenCalledTimes(1);
+  } finally {
+    named.remove();
+  }
 });
 
 it("loads a new version once the tab is hidden, unless that would lose something", async () => {

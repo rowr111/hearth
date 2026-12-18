@@ -1,8 +1,5 @@
-"""The old willow's hollow on the Town page (see api.hollow): its card, how many
-gifts wait in the hollow, and to a friend how well the resident knows them; for the
-owner, and for a friend at the front door, the form to leave one of their own day's
-gifts there, which the panels carry; and what the form does, leave one, from the
-owner or a friend, or anonymously, as someone the front door does not name."""
+"""The willow's hollow on the Town page (see api.hollow): its card, the form to leave
+one of the day's gifts there, and what the form does."""
 
 from dataclasses import replace
 from datetime import timedelta
@@ -24,8 +21,7 @@ TODAY = NOW.date()
 
 
 def offer(conn, day=TODAY, giver=KEEPER):
-    """The day's gifts for `giver`, the owner unless said: a cake, a bell and a frog
-    to mend, in that order."""
+    """The day's gifts for `giver`: a cake, a bell and a frog to mend, in order."""
     offered = [(CAKE, True), (BELL, False), (FROG, True)]
     return Offerings(conn).offer(giver, day, offered, NOW)
 

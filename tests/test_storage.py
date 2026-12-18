@@ -13,6 +13,7 @@ from hearth import storage
 from hearth.mail.letters import Letters
 from hearth.mail.people import KEEPER
 from hearth.storage import StorageError
+from hearth.translations import MAX_TRIES, Translations
 
 
 def test_new_database_is_at_the_latest_version(tmp_path):
@@ -422,7 +423,7 @@ def test_version_three_finds_what_was_done_before_by_its_own_index(
             )
 
     with closing(storage.connect(path)) as conn:
-        assert storage.schema_version(conn) == 3
+        assert storage.schema_version(conn) == storage.SCHEMA_VERSION
         [line] = conn.execute("SELECT kind, text FROM feed").fetchall()
         assert tuple(line) == ("did", "mended a kite")
         plan = conn.execute(
@@ -431,6 +432,29 @@ def test_version_three_finds_what_was_done_before_by_its_own_index(
             ("mended a kite",),
         ).fetchall()
         assert any("feed_done" in row["detail"] for row in plan)
+
+
+def test_version_four_tries_each_text_given_up_on_again(tmp_path, monkeypatch):
+    path = tmp_path / "hearth.sqlite3"
+    at = "2026-12-17T10:00:00+00:00"
+    with monkeypatch.context() as before:
+        before.setattr(storage, "MIGRATIONS", storage.MIGRATIONS[:3])
+        before.setattr(storage, "SCHEMA_VERSION", 3)
+        with closing(storage.connect(path)) as conn:
+            conn.execute(
+                "INSERT INTO untranslated (source, kind, at) "
+                "VALUES ('Hi.', 'a note', ?)",
+                (at,),
+            )
+            conn.execute(
+                "INSERT INTO translation_tries (source, tries, last_at) "
+                "VALUES ('Hi.', ?, ?)",
+                (MAX_TRIES, at),
+            )
+            assert Translations(conn).waiting(100) == []
+
+    with closing(storage.connect(path)) as conn:
+        assert Translations(conn).waiting(100) == [("Hi.", "a note")]
 
 
 def test_whether_any_rows_are_as_asked_and_how_many(conn):

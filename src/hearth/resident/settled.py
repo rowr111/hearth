@@ -1,11 +1,6 @@
-"""What the resident has settled about itself: the small things it has said about
-itself in its own writing, so it says the same next time.
-
-Each night, reflection may pick out up to SETTLED_A_NIGHT of them from that day (a
-favorite, a habit, the name it gave something), each one first-person sentence with
-what it is about and evidence quoted from its own words. Saying something new about
-the same thing replaces the old, which is kept. Each is handed back only when what
-it is about comes up (see knowledge), to anyone.
+"""What the resident has settled about itself (a favorite, a habit, the name it gave
+something), from its own writing, so it says the same next time. Saying something new
+about the same thing replaces the old, which is kept.
 """
 
 import sqlite3
@@ -18,9 +13,7 @@ from hearth.resident.evidence import quoted, same_words
 from hearth.storage import columns, db_time, from_row, transaction
 from hearth.words import line_within
 
-# At most SETTLED_A_NIGHT new or changed statements a night, and MOST_HELD held at a
-# time; each statement at most MAX_STATEMENT_CHARS long, and what it is about at most
-# MAX_ABOUT_CHARS.
+# At most this many new or changed statements a night, and held at a time.
 SETTLED_A_NIGHT = 3
 MOST_HELD = 30
 MAX_STATEMENT_CHARS = 160
@@ -29,8 +22,7 @@ MAX_ABOUT_CHARS = 40
 
 @dataclass(frozen=True, slots=True)
 class Statement:
-    """Something it has said about itself. `id` is internal and never shown; `about`
-    is what it is about ("favorite color"), and `evidence` the quote that showed it."""
+    """Something it has said about itself, `about` a thing ("favorite color")."""
 
     id: int
     about: str
@@ -58,8 +50,7 @@ class SettledChanges:
 
 class Settled:
     def __init__(self, conn: sqlite3.Connection, names: Collection[str] = ()) -> None:
-        """`names` (the resident's own, the owner's) never count toward the ceiling
-        on one idea."""
+        """`names` (its own, the owner's) never count toward the fixation ceiling."""
         self.conn = conn
         self.names = names
 
@@ -79,9 +70,8 @@ class Settled:
         own_words: Sequence[str],
         at: datetime,
     ) -> SettledChanges:
-        """Take in up to SETTLED_A_NIGHT statements, each of a sensible length, with
-        evidence from `own_words` and no idea already filling the list; one about the
-        same thing replaces it, a new one needs room. All at once, or none of them."""
+        """Take in up to SETTLED_A_NIGHT statements, all or none, with evidence from
+        `own_words`; one about the same thing replaces the old, a new one needs room."""
         added: list[Statement] = []
         replaced: list[tuple[Statement, Statement]] = []
         # What it has said something about tonight: one statement a night each.

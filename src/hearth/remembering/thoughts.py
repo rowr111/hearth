@@ -18,9 +18,8 @@ RULE_MINDS = frozenset({AUTOPILOT_MIND, SCRIPTED_MIND})
 
 @dataclass(frozen=True, slots=True)
 class Thought:
-    """A choice and the thought behind it. `place` is the internal key of where it
-    was, never shown, and `made_by` which mind made the choice: a model, by its
-    name ("claude-haiku-5-5"), or "autopilot" or "scripted"."""
+    """A choice and the thought behind it; `place` is an internal key, never shown, and
+    `made_by` the model's name, or "autopilot" or "scripted"."""
 
     at: datetime
     place: str

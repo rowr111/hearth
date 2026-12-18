@@ -26,8 +26,7 @@ HOST = FrontDoorHost(
 
 
 class FakeHost:
-    """Runs nothing: keeps each command, and what was in the code folder it was
-    asked to copy, and answers the health check."""
+    """Runs nothing: keeps each command and what it copied; answers health checks."""
 
     def __init__(self) -> None:
         self.commands: list[list[str]] = []
@@ -70,9 +69,8 @@ def test_the_code_goes_beside_the_web_folder_and_the_public_files_in_it():
 
 
 def test_only_a_file_for_the_certificate_s_renewal_is_served_as_it_is():
-    """Apache alone reads the .htaccess, so its rules are read here: every request
-    goes to index.php, but one for a file the host puts in the web folder to renew
-    the site's certificate, by the name such a file has."""
+    """Apache alone reads .htaccess, so its rules are checked here: all requests go to
+    index.php but the file the host puts there to renew the site's certificate."""
     rules = (FRONT_DOOR / "public" / ".htaccess").read_text(encoding="utf-8")
     kept_out = [
         re.compile(line.split(" !", 1)[1])

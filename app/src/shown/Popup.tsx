@@ -4,9 +4,13 @@
 // any, sits at the top left. Its buttons come first, so the browser's focus on the
 // first one opens it at its start. Whenever `top` changes, it goes to where the
 // reader was in what `top` names, or to its start for something new (as the next
-// part of a serial).
+// part of a serial). Taken off the page while open, it closes first, so the
+// browser gives the focus back to what had it.
 
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+
+// A popup's way back: its button's words, and what it does.
+export type Back = { label: string; onClick: () => void };
 
 export function Popup({
   open,
@@ -19,7 +23,7 @@ export function Popup({
   open: boolean;
   onClose: () => void;
   close: string;
-  back?: { label: string; onClick: () => void } | null;
+  back?: Back | null;
   top?: unknown;
   children: ReactNode;
 }) {
@@ -46,6 +50,15 @@ export function Popup({
       }
     }
   }, [open]);
+
+  useLayoutEffect(() => {
+    const shown = dialog.current;
+    return () => {
+      if (shown?.open) {
+        shown.close();
+      }
+    };
+  }, []);
 
   useLayoutEffect(() => {
     shownTop.current = top;

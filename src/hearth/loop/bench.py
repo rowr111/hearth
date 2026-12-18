@@ -1,5 +1,4 @@
-"""Sitting on the gallery's bench with one of its own paintings or tunes: chosen as it
-sits down, and taken in as it gets up, a memory of its day and a note for its craft."""
+"""Sitting on the gallery's bench with one of its own paintings or tunes."""
 
 import logging
 from dataclasses import dataclass, replace
@@ -13,9 +12,8 @@ from hearth.making.tunes import TuneError, read_tune
 from hearth.making.works import PAINTING, Work, Works
 from hearth.state import OnTheBench, on_the_bench
 from hearth.storage import transaction
-from hearth.thinking.composing import read_back
-from hearth.thinking.providers.request import Picture
-from hearth.thinking.revisiting import (
+from hearth.thinking.crafts.composing import read_back
+from hearth.thinking.crafts.revisiting import (
     PAINTINGS,
     TUNES,
     ChoosingContext,
@@ -23,6 +21,7 @@ from hearth.thinking.revisiting import (
     Revisiter,
     TakingInContext,
 )
+from hearth.thinking.providers.request import Picture
 from hearth.town.clock import when_text
 from hearth.town.moves import Reading
 
@@ -31,10 +30,8 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class BenchSitting:
-    """Sitting on the gallery's bench with one kind of its work: how that kind is told
-    of (`on_show`), the `craft` its note is on, the formats for how taking one in is
-    `remembered` and `noted` ({title}, {impression}, and {when} if remembered), and
-    what the feed says when it chose `nothing`."""
+    """One kind of work on the bench. `remembered` and `noted` are formats ({title},
+    {impression}, and {when} if remembered); `nothing` is the feed's line for none."""
 
     on_show: OnShow
     craft: str
@@ -74,8 +71,7 @@ class Bench:
         revisiter: Revisiter,
         paintings_folder: Path | None = None,
     ) -> None:
-        """`works` holds what is shown; `revisiter` chooses and takes in a work there,
-        a painting shown from `paintings_folder`."""
+        """`revisiter` chooses a work shown in `works` and takes it in."""
         self.life = life
         self.crafting = crafting
         self.works = works
@@ -86,13 +82,11 @@ class Bench:
         self.chosen = on_the_bench(life.conn, life.world.state.underway)
 
     def saved(self) -> OnTheBench | None:
-        """What it chose to take in from the bench, to save with the state, if it
-        chose for the activity under way."""
+        """Its choice for the activity under way, to save with the state, if any."""
         return self.chosen
 
     def sit_down(self, at: datetime, reads: Reading) -> None:
-        """Sit on the bench, for the activity that reads `reads`, choosing a work
-        shown there to take in; the feed says if it chose none."""
+        """Sit down and choose a work shown there; the feed says if it chose none."""
         bench = BENCH[reads]
         self.chosen = None
         shown = self.works.shown(bench.on_show.kind)
@@ -111,8 +105,7 @@ class Bench:
         log.info('Sat down on the bench with "%s".', work.title)
 
     def take_in(self, at: datetime, place: str, reads: Reading) -> None:
-        """Get up from the bench: what it noticed in the work it chose is remembered,
-        bringing back its day, and kept as a note on its craft, together."""
+        """Get up: what it noticed in the work is remembered and noted for its craft."""
         bench = BENCH[reads]
         chosen, self.chosen = self.chosen, None
         if chosen is None:
@@ -153,9 +146,8 @@ class Bench:
     def _taking_in(
         self, at: datetime, on_show: OnShow, work: Work
     ) -> TakingInContext | None:
-        """What it has to go on, taking in `work` from the bench: a painting with
-        its picture, a tune read back, with how it goes; or None, logged, for a
-        painting whose picture is not there, or a tune that cannot be read."""
+        """What it has to go on taking in `work`; None, logged, if its picture is gone
+        or the tune cannot be read."""
         context = TakingInContext(
             now=at,
             feelings=self.life.needs.describe(),

@@ -97,9 +97,8 @@ class NotTaken(Exception):
 
 @dataclass(slots=True, eq=False)
 class _View:
-    """A view the front door is sent, by its name for it (`person`): ANYONE, KEEPER
-    or a friend's id, made from `context`. `sent` is what last went, `wanted` what
-    else is wanted, and `whole` whether all of it goes next round."""
+    """A view the front door is sent; `person` is ANYONE, KEEPER or a friend's id, and
+    `whole` says all of it goes next round."""
 
     person: str
     context: PageContext
@@ -109,15 +108,13 @@ class _View:
 
     @classmethod
     def of(cls, person: str, context: PageContext) -> Self:
-        """The view of `person`, made from `context` as they see it at the front
-        door."""
+        """`person`'s view, from `context` as they see it at the front door."""
         viewer = Viewer.at_front_door(SOMEONE if person == ANYONE else person)
         return cls(person, replace(context, viewer=viewer))
 
     @property
     def pages(self) -> ViewData:
-        """The data its person may be sent: the public's, the owner's or a
-        friend's."""
+        """The data its person may be sent."""
         if self.person == ANYONE:
             return PUBLIC_DATA
         return OWNER_DATA if self.person == KEEPER else FRIEND_DATA
@@ -142,9 +139,8 @@ class _View:
             self.sent[key] = (said, at)
 
     def want(self, wanted: ViewData) -> None:
-        """Want `wanted` in it from now: all of it goes next round if any of it is
-        new, and what is no longer wanted is forgotten as sent, to go again if it
-        is wanted again."""
+        """Want `wanted` from now, all of it next round if any is new; what is no
+        longer wanted is forgotten as sent."""
         if set(wanted) - set(self.wanted):
             self.whole = True
         for path in set(self.wanted) - set(wanted):
@@ -154,9 +150,8 @@ class _View:
 
 
 class Sender:
-    """Sends the front door at `address` what it serves, signed with `secret`, and
-    does what came in at the door as the owner's page would. Call start() and stop(),
-    or close() one never started."""
+    """Sends the front door what it serves, signed with `secret`, and does what came in
+    there. Call start() and stop(), or close() one never started."""
 
     def __init__(
         self,
@@ -230,17 +225,11 @@ class Sender:
         hearth's turn at the queue."""
         everything = self._rounds % REST_EVERY == 0
         self._rounds += 1
-        once: Once = {}
         try:
-            made = {
-                person: self._make(view, everything or view.whole, once)
-                for person, view in self._views.items()
-            }
+            made = self._made(everything)
         except sqlite3.Error:
             log.exception("Could not read the database for the front door.")
             return
-        for view in self._views.values():
-            view.whole = False
         try:
             if self._front_door_shell != self._version:
                 said = self._push(SHELL_PATH, self._shell)
@@ -248,18 +237,7 @@ class Sender:
                 self._front_door_works = _held_of(said)
             if everything:
                 self._send_works()
-            now = self._clock()
-            due = {
-                person: view_due
-                for person, view in self._views.items()
-                if (view_due := view.due(made[person], now))
-            }
-            if due:
-                for body in _pushes(due):
-                    self._front_door_shell = _shell_of(self._push(DATA_PATH, body))
-                sent_at = self._clock()
-                for person, sending in due.items():
-                    self._views[person].note_sent(sending, sent_at)
+            self._send_due(made)
             self._take_turns()
         except NotTaken as why:
             self._lost(str(why))
@@ -270,6 +248,33 @@ class Sender:
         if self._failing is not None:
             log.info("The front door takes what it is sent again.")
             self._failing = None
+
+    def _made(self, everything: bool) -> dict[str, Made]:
+        """Every view's data, only the town's state unless `everything` or the view goes
+        whole. Raises sqlite3.Error."""
+        once: Once = {}
+        made = {
+            person: self._make(view, everything or view.whole, once)
+            for person, view in self._views.items()
+        }
+        for view in self._views.values():
+            view.whole = False
+        return made
+
+    def _send_due(self, made: Mapping[str, Made]) -> None:
+        """Push what of `made` is due. Raises NotTaken."""
+        now = self._clock()
+        due = {
+            person: view_due
+            for person, view in self._views.items()
+            if (view_due := view.due(made[person], now))
+        }
+        if due:
+            for body in _pushes(due):
+                self._front_door_shell = _shell_of(self._push(DATA_PATH, body))
+            sent_at = self._clock()
+            for person, sending in due.items():
+                self._views[person].note_sent(sending, sent_at)
 
     def _keep_sending(self) -> None:
         """Send a round every ROUND_SECONDS until stopped."""
@@ -293,16 +298,14 @@ class Sender:
         return self._conn
 
     def _read_only(self) -> sqlite3.Connection:
-        """The read-only connection the pages read through, opened at its first
-        use."""
+        """The pages' read-only connection, opened at its first use."""
         if self._reader is None:
             self._reader = open_read_only(self._owner.database)
         return self._reader
 
     def _make(self, view: _View, everything: bool, once: Once) -> Made:
-        """`view`'s data made in every language (only the town's state, unless
-        `everything`): as sent, and as compared. What is the same for everyone is
-        taken from `once`, or made and kept there."""
+        """`view`'s data in every language, only the town's state unless `everything`.
+        What is the same for everyone is shared through `once`."""
         data = view.data
         paths: Iterable[str] = (
             data if everything else [path for path in (TOWN_STATE,) if path in data]
@@ -362,9 +365,8 @@ class Sender:
         return base64.b64encode(picture).decode()
 
     def _take_turns(self) -> None:
-        """hearth's turns at the queue, MOST_TURNS at most, while something is given
-        or answers are left to bring. Raises NotTaken, sqlite3.Error or
-        StorageError."""
+        """Take turns at the queue, MOST_TURNS at most, while items or answers are left.
+        Raises NotTaken, sqlite3.Error or StorageError."""
         conn = self._database()
         answers = Answers(conn)
         everyone = People(conn).everyone()
@@ -393,6 +395,10 @@ class Sender:
                 return
             for item in items:
                 do_item(self._owner, conn, item)
+            # Made again before the next turn brings the answers, so a page given
+            # the answer to a form then shows what it did.
+            if any(item.asks is not None and not item.asks.reads for item in items):
+                self._send_due(self._made(True))
 
     def _watched(self, watching: object, friends: set[str]) -> None:
         """Who is `watching`, as the front door says: the owner or `friends` alone.
@@ -410,9 +416,7 @@ class Sender:
         self._watching = frozenset(now)
 
     def _wants(self, wanted: object) -> None:
-        """What is `wanted`, as the front door says, by whose view it is in:
-        MOST_WANTED a view at most. It is sent with its view while wanted, and
-        forgotten after."""
+        """What each view wants, MOST_WANTED at most, sent with it while wanted."""
         named = wanted if isinstance(wanted, list) else []
         now: dict[str, dict[str, Callable[[PageContext], object]]] = {}
         for entry in named:
@@ -475,8 +479,7 @@ class Sender:
 
 
 def shell(context: PageContext, app: BuiltApp) -> dict[str, object]:
-    """The shell, as the front door takes it, all as text, with the front door's own
-    words and a friend's daily limits."""
+    """The shell as the front door takes it, all as text."""
     return {
         "version": context.assets.version,
         "page": app.page.decode("utf-8"),
@@ -491,8 +494,7 @@ def shell(context: PageContext, app: BuiltApp) -> dict[str, object]:
 
 
 def door_words(context: PageContext) -> dict[str, dict[str, str]]:
-    """The front door's own words in every language, with the owner and resident
-    named."""
+    """The front door's own words in every language, the owner and resident named."""
     words: dict[str, dict[str, str]] = {}
     for language, wording in context.assets.wording.items():
         names = context.resident.names_in(language)
@@ -506,8 +508,7 @@ def door_words(context: PageContext) -> dict[str, dict[str, str]]:
 
 
 def compared(data: object) -> str:
-    """`data` to compare with what was sent: without its "updated", which always
-    changes."""
+    """`data` to compare with what was sent: without "updated", which always changes."""
     if isinstance(data, dict):
         data = {key: value for key, value in data.items() if key != "updated"}
     return json.dumps(data)
@@ -525,8 +526,7 @@ def packed(body: bytes) -> bytes:
 
 
 class Connection:
-    """One connection to the front door at `address`, kept open between requests;
-    nothing is opened until the first."""
+    """A connection to the front door, opened at the first request and kept open."""
 
     def __init__(self, address: str) -> None:
         parts = urlsplit(address)
@@ -540,9 +540,8 @@ class Connection:
     def post(
         self, path: str, body: bytes, headers: Mapping[str, str]
     ) -> tuple[int, bytes]:
-        """Send `body` to `path` within TIMEOUT, no redirects: the answer's status and
-        body. A closed connection is reopened and the request sent once more (the
-        front door never takes one twice)."""
+        """Send `body` to `path`, no redirects: the status and body. A connection closed
+        meanwhile is reopened once (the front door never takes a request twice)."""
         reused = self._connection.sock is not None
         try:
             return self._send(path, body, headers)
@@ -603,8 +602,7 @@ def _pushes(due: Mapping[str, Made]) -> list[bytes]:
 
 
 def _fitting(answers: Mapping[str, dict[str, object]]) -> dict[str, dict[str, object]]:
-    """As many `answers`, oldest first, as fit half of MOST_PUSH_BYTES (at least
-    one)."""
+    """The oldest `answers` that fit half of MOST_PUSH_BYTES, at least one."""
     fitting: dict[str, dict[str, object]] = {}
     size = 0
     for item_id, answer in answers.items():

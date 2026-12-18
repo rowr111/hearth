@@ -1,12 +1,12 @@
-// Where everything is in the town, and how it shows, worked out without drawing:
-// the view that shows where the resident is (the town, or the room it is in), where
-// it stands and how it looks, which picture stands in for an object while something
-// is true, what a click on the town hits, where a card goes beside it, and where the
-// hints' "?" marks go over what can be clicked, and what each is named on hover.
+// Where everything in the town is and how it shows, worked out without drawing:
+// the view, the resident's place and look, the pictures standing in for objects,
+// what a frame shows, what a click hits, where a card goes, the hints' "?" marks,
+// and the names shown on hover.
 
 import type { TownWords } from "../../data/town";
-import { lowLight } from "./light";
-import type { Picture, Pictures } from "./pictures";
+import type { Point } from "./camera";
+import { lampLit, lowLight } from "./light";
+import { litName, type Picture, type Pictures } from "./pictures";
 import type { Animated, Placed, Tile, TownMap, TownState } from "./types";
 
 // How long each frame shows.
@@ -63,6 +63,11 @@ export function roomOf(map: TownMap, view: string): TownMap | null {
   return view === "town" ? null : (map.rooms[view] ?? null);
 }
 
+// The room the resident is in, if it is inside a place the map has one for.
+export function roomIn(map: TownMap, state: TownState): TownMap | null {
+  return state.inside ? (map.rooms[state.inside] ?? null) : null;
+}
+
 // Whether a click on a placed object opens a room: a building of a place that has
 // one.
 export function opensRoom(map: TownMap, placed: Placed): boolean {
@@ -77,12 +82,11 @@ export function inBed(
   state: TownState,
   room: TownMap | null,
 ): boolean {
-  const here = state.inside ? map.rooms[state.inside] : undefined;
-  return Boolean(
-    room &&
-      room === here &&
-      state.activity !== null &&
-      room.in_bed.includes(state.activity),
+  return (
+    room !== null &&
+    room === roomIn(map, state) &&
+    state.activity !== null &&
+    room.in_bed.includes(state.activity)
   );
 }
 
@@ -116,9 +120,8 @@ function underWay(
   room: TownMap | null,
   which: "seats" | "animated",
 ): Animated[] {
-  const here = state.inside ? map.rooms[state.inside] : undefined;
   const activity = state.activity;
-  if (!room || room !== here || activity === null) {
+  if (!room || room !== roomIn(map, state) || activity === null) {
     return [];
   }
   return room[which].filter((shown) => shown.activities.includes(activity));
@@ -168,20 +171,13 @@ export function lookOf(
   return { name: "idle", frames: town.idle };
 }
 
-// Which other picture stands in for an object while something is true: the mailbox
-// with its flag up while mail is waiting, the old willow with something peeking out
-// of its hollow while a gift waits there, the noticeboard with a slip for each thing
-// pinned on it (up to three), the lamp lit while it has oil, the shelf
-// with finds on it once something is kept, the room's bed (the bed, the armchair)
-// with it asleep in it while it sleeps or naps there (see inBed), a seat with it
-// in it, its frames taking turns by `time` on the frames' clock, while it does
-// something there (see seatOf), an object come to life, its frames taking turns
-// evenly, while it does something it comes to life for (see animatedOf), and a
-// building of
-// the `view` lit when the light
-// is low: one lit by a chore (as the den by its lamp) while that chore is going,
-// whether or not it is home or awake, since a lamp left burning lights the window;
-// any other while it is inside the place the building is, awake.
+// Which picture stands in for an object while something is true: the mailbox with
+// mail waiting, the willow with a gift, the noticeboard with a slip per pin (up to
+// three), the lamp lit, the shelf with finds, the bed with it asleep (see inBed),
+// a seat with it in it and an object come to life, their frames taking turns by
+// `time` (see seatOf, animatedOf); and, when the light is low, a building of `view`
+// lit: by its chore while that is going (a lamp left burning lights the window), or
+// else while it is inside, awake.
 export function shownAs(
   town: Pictures,
   state: TownState,
@@ -208,8 +204,8 @@ export function shownAs(
       placed.place && placed.place === state.inside && !state.asleep,
     );
     const lit = dark && (litBy ? burning : home);
-    if (lit && town.objects[`${placed.name} lit`]) {
-      shown[placed.name] = `${placed.name} lit`;
+    if (lit && town.objects[litName(placed.name)]) {
+      shown[placed.name] = litName(placed.name);
     }
   }
   if (state.mail) {
@@ -223,8 +219,8 @@ export function shownAs(
   if (pinned > 0) {
     shown.noticeboard = PINNED[Math.min(pinned, PINNED.length) - 1] as string;
   }
-  if (state.chores.lamp !== "out") {
-    shown.lamp = "lamp lit";
+  if (lampLit(state)) {
+    shown.lamp = litName("lamp");
   }
   if (state.finds > 0) {
     shown.shelf = "shelf with finds";
@@ -262,10 +258,15 @@ export function whereNow(
   };
 }
 
+// Whether what bobs (the asleep resident, the marks over things) is up a pixel (1)
+// or not (0) at `time` on the frames' clock.
+export function bobAt(time: number): number {
+  return Math.floor(time / SLEEP_BOB_MS) % 2;
+}
+
 // Where the resident is to be drawn (see Figure), in the town or in `room`, at
-// `time` on the frames' clock and `now` in real time, facing which way it last
-// faced unless it turns; null at a place the map does not know (the page loads
-// again when the map changes, see the frame's version).
+// `time` on the frames' clock and `now` in real time, keeping `facing` unless it
+// turns; null at a place the map does not know.
 export function figureAt(
   town: Pictures,
   state: TownState,
@@ -275,20 +276,14 @@ export function figureAt(
   facing: number,
 ): { figure: Figure | null; facing: number } {
   const size = town.size;
-  const bob = Math.floor(time / SLEEP_BOB_MS) % 2;
+  const bob = bobAt(time);
   const bed =
     room && inBed(town.map, state, room)
       ? room.objects.find((placed) => placed.name === room.bed)
       : undefined;
   if (bed) {
     // In the bed (drawn with it asleep in it, see shownAs), its z's float above it.
-    const figure = {
-      image: town.sleeping,
-      frame: `asleep ${bob}`,
-      x: (bed.x + 1) * size,
-      y: (bed.y - 1) * size - bob,
-      facing: 1,
-    };
+    const figure = asleepAt(town, (bed.x + 1) * size, (bed.y - 1) * size, bob);
     return { figure, facing };
   }
   if (room && seatOf(town.map, state, room)) {
@@ -298,14 +293,7 @@ export function figureAt(
   if (room) {
     const [x, y] = spotIn(room, state);
     if (state.asleep) {
-      const figure = {
-        image: town.sleeping,
-        frame: `asleep ${bob}`,
-        x: x * size,
-        y: (y - 1) * size - bob,
-        facing: 1,
-      };
-      return { figure, facing };
+      return { figure: asleepAt(town, x * size, (y - 1) * size, bob), facing };
     }
     return { figure: standing(town, state, x, y, time, facing), facing };
   }
@@ -314,13 +302,7 @@ export function figureAt(
     return { figure: null, facing };
   }
   if (state.asleep) {
-    const figure = {
-      image: town.sleeping,
-      frame: `asleep ${bob}`,
-      x: spot[0] * size,
-      y: (spot[1] - 2) * size - bob,
-      facing: 1,
-    };
+    const figure = asleepAt(town, spot[0] * size, (spot[1] - 2) * size, bob);
     return { figure, facing };
   }
   const at = whereNow(town.map, state, now, facing);
@@ -366,6 +348,140 @@ function standing(
     y: Math.round(y * town.size),
     facing,
     grounded: true,
+  };
+}
+
+// The resident asleep, its z's over it, its picture's top left at (x, y) in the
+// town's pixels before it bobs.
+function asleepAt(town: Pictures, x: number, y: number, bob: number): Figure {
+  return {
+    image: town.sleeping,
+    frame: `asleep ${bob}`,
+    x,
+    y: y - bob,
+    facing: 1,
+  };
+}
+
+// What is drawn this frame: how the resident is, the view chosen ("town", or a
+// room's place), whether a pin is new to this browser, until when the thought
+// bubble shows (on the frames' clock), and whether the hints' "?" marks show (not
+// over those clicked, by name) and hold still.
+export type Shown = {
+  state: TownState;
+  view: string;
+  news: boolean;
+  bubbleUntil: number;
+  hints: boolean;
+  clicked: ReadonlySet<string>;
+  still: boolean;
+};
+
+// What a frame shows, in the town's pixels: the resident and which way it faces;
+// from outside, the face over the place it is in; the noticeboard's "!"; the "?"
+// marks and how far they bob; whether the thought bubble shows; and the middle of
+// what the camera follows.
+export type FrameContents = {
+  figure: Figure | null;
+  facing: number;
+  marker: Point | null;
+  news: Point | null;
+  hints: Point[];
+  hintBob: number;
+  bubble: boolean;
+  focus: Point;
+};
+
+// The middle of the seat the resident sits in, in `room`, by its own picture.
+function seatMiddle(
+  town: Pictures,
+  state: TownState,
+  room: TownMap | null,
+): Point | null {
+  const seat = seatOf(town.map, state, room);
+  const placed = room?.objects.find((shown) => shown.name === seat?.object);
+  const own = placed && town.objects[placed.name];
+  if (!placed || !own) {
+    return null;
+  }
+  const size = town.size;
+  return {
+    x: placed.x * size + own.width / 2,
+    y: placed.y * size + own.height / 2,
+  };
+}
+
+// What the frame at `time` (`now` in real time) shows of `room`, or of the town
+// for none, the resident facing as it last did (`facing`) unless it turns.
+export function frameContents(
+  town: Pictures,
+  shown: Shown,
+  room: TownMap | null,
+  time: number,
+  now: number,
+  facing: number,
+): FrameContents {
+  const { state } = shown;
+  const size = town.size;
+  const view = room ?? town.map;
+  const inRoom = roomIn(town.map, state);
+  // Shown the town while it is inside, it is not drawn standing out there; asleep,
+  // its z's still show over its place. Shown a room it is not in, it is not drawn.
+  const indoors = inRoom !== null && room === null && !state.asleep;
+  const away = room !== null && room !== inRoom;
+  const at =
+    indoors || away
+      ? { figure: null, facing }
+      : figureAt(town, state, room, time, now, facing);
+  const bob = bobAt(time);
+  // Instead, a face bobs over the place it is in, where its z's show while it
+  // sleeps.
+  const spot = town.map.spots[state.place];
+  const marker =
+    indoors && town.inside && spot
+      ? { x: spot[0] * size, y: (spot[1] - 2) * size - bob }
+      : null;
+  // On the town, a "!" bobs over the noticeboard while something pinned is new.
+  const board = room
+    ? undefined
+    : view.objects.find((placed) => placed.name === "noticeboard");
+  const news =
+    board && town.newMark && shown.news
+      ? { x: board.x * size, y: (board.y - 1) * size - bob }
+      : null;
+  // While the hints show, a "?" over each thing that can be clicked, but those
+  // clicked since, and the noticeboard while its "!" shows.
+  const skip =
+    news && board ? new Set([...shown.clicked, board.name]) : shown.clicked;
+  const hints = shown.hints && town.hintMark ? hintMarks(town, view, skip) : [];
+  const bubble = Boolean(
+    at.figure &&
+      town.thinking &&
+      !state.asleep &&
+      !inBed(town.map, state, room) &&
+      time < shown.bubbleUntil,
+  );
+  // The camera follows the resident, or the seat it sits in, or the face over the
+  // place it is in; in a room it is not in, the room's middle.
+  const middle = (point: Point) => ({
+    x: point.x + size / 2,
+    y: point.y + size / 2,
+  });
+  const focus = at.figure
+    ? middle(at.figure)
+    : (seatMiddle(town, state, room) ??
+      (marker
+        ? middle(marker)
+        : { x: (view.width * size) / 2, y: (view.height * size) / 2 }));
+  return {
+    figure: at.figure,
+    facing: at.facing,
+    marker,
+    news,
+    hints,
+    hintBob: shown.still ? 0 : bob,
+    bubble,
+    focus,
   };
 }
 

@@ -96,6 +96,8 @@ const DOOR_WORDS = [
     'gifted_out' => 'You have left as many gifts as a friend can for now. You can leave another a day after you left the first of these.',
     'gift_left' => 'You already left that one today; choose another.',
     'too_often' => 'Too many tries from here just now. Wait a few minutes and try again.',
+    'away' => "This can't be sent just now. Try again later.",
+    'waiting' => 'Sent. It will go through in a little while.',
 ];
 // The most notes or gifts a day the shell may allow a friend.
 const MOST_A_DAY = 100;
@@ -195,16 +197,21 @@ function forget_old_views(array $config): void
 /**
  * The data last sent for `$path` in `$language`, in `$person`'s view or the public
  * view; or null. A view's piece older than VIEW_FRESH_FOR is not given, as it is
- * resent every minute while watched.
+ * resent every minute while watched, unless `$howeverOld`.
  */
-function sent_data(array $config, string $language, string $path, ?string $person = null): ?string
-{
+function sent_data(
+    array $config,
+    string $language,
+    string $path,
+    ?string $person = null,
+    bool $howeverOld = false,
+): ?string {
     $kept = $person === null ? SENT_DATA : view_data($person);
     if (!in_array($language, LANGUAGES, true) || kept_as($kept, $path) === null) {
         return null;
     }
     $file = data_file($config, $language, $path, $person);
-    $whileWatched = $person !== null || asked_data($path) !== null;
+    $whileWatched = !$howeverOld && ($person !== null || asked_data($path) !== null);
     if (!is_file($file) || ($whileWatched && filemtime($file) < time() - VIEW_FRESH_FOR)) {
         return null;
     }
@@ -319,7 +326,8 @@ function shell_problem(array $shell): ?string
 }
 
 /**
- * Keep a shell in a folder of its own and serve it, keeping the one before a while.
+ * Keep a shell in a folder of its own and serve it, keeping the one before for the
+ * pages loaded from it.
  */
 function keep_shell(array $config, array $shell): void
 {
@@ -344,10 +352,8 @@ function keep_shell(array $config, array $shell): void
         $listed[$path] = $file;
     }
     write_whole($folder . '/files.json', json_encode($listed, JSON_THROW_ON_ERROR));
-    write_whole(
-        shells_folder($config) . '/current.json',
-        json_encode(['folder' => $name, 'version' => $shell['version']], JSON_THROW_ON_ERROR),
-    );
+    $current = ['folder' => $name, 'version' => $shell['version'], 'before' => $before['folder'] ?? null];
+    write_whole(shells_folder($config) . '/current.json', json_encode($current, JSON_THROW_ON_ERROR));
     $keep = [$name, $before['folder'] ?? null];
     foreach (glob(shells_folder($config) . '/*', GLOB_ONLYDIR) ?: [] as $old) {
         $oldName = basename($old);
@@ -358,7 +364,8 @@ function keep_shell(array $config, array $shell): void
 }
 
 /**
- * The shell served now, as {"folder", "version"}, or null.
+ * The shell served now, as {"folder", "version", "before"}, or null; "before" is
+ * the folder of the shell before it.
  */
 function current_shell(array $config): ?array
 {
@@ -376,29 +383,37 @@ function current_shell(array $config): ?array
 function shell_part(array $config, string $part): ?string
 {
     $current = current_shell($config);
-    if ($current === null) {
-        return null;
-    }
-    $file = shells_folder($config) . '/' . $current['folder'] . '/' . $part;
+    return $current === null ? null : shell_part_in($config, $current['folder'], $part);
+}
+
+/**
+ * A file of the shell kept in `$folder`, or null.
+ */
+function shell_part_in(array $config, string $folder, string $part): ?string
+{
+    $file = shells_folder($config) . '/' . $folder . '/' . $part;
     return is_file($file) ? (string) file_get_contents($file) : null;
 }
 
 /**
- * One of the app's files, by path, as [body, type], or null.
+ * One of the app's files, by path, as [body, type], or null: from the shell served
+ * now, or else the one before, for a page loaded just as the new one came.
  */
 function app_file(array $config, string $path): ?array
 {
-    $listed = shell_part($config, 'files.json');
-    if ($listed === null || !preg_match(APP_FILE, $path, $match)) {
-        return null;
-    }
-    $file = json_decode($listed, true)[$path] ?? null;
     $current = current_shell($config);
-    if (!is_string($file) || $current === null) {
+    if ($current === null || !preg_match(APP_FILE, $path, $match)) {
         return null;
     }
-    $body = shells_folder($config) . '/' . $current['folder'] . '/files/' . $file;
-    return is_file($body) ? [(string) file_get_contents($body), APP_TYPES[$match[1]]] : null;
+    foreach (array_filter([$current['folder'], $current['before'] ?? null], 'is_string') as $folder) {
+        $listed = json_decode(shell_part_in($config, $folder, 'files.json') ?? '', true);
+        $file = is_array($listed) ? ($listed[$path] ?? null) : null;
+        $body = is_string($file) ? shell_part_in($config, $folder, 'files/' . $file) : null;
+        if ($body !== null) {
+            return [$body, APP_TYPES[$match[1]]];
+        }
+    }
+    return null;
 }
 
 /**

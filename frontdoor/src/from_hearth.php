@@ -25,6 +25,30 @@ const PUSH_PATHS = [
 ];
 // What a packed push is written in: base64url's letters, without its "=".
 const PACKED_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+// hearth pushes every second while it runs, so a longer gap than this, in seconds,
+// means it is away.
+const AWAY_AFTER_SECONDS = 15;
+
+/**
+ * Where the time of hearth's last push taken is kept, by hearth's clock; the file
+ * is written again at each push.
+ */
+function last_push_file(array $config): string
+{
+    return $config['data'] . '/last-push.txt';
+}
+
+/**
+ * Whether hearth has not pushed for AWAY_AFTER_SECONDS, by the last push file's
+ * modification time, so only the front door's clock counts.
+ */
+function hearth_away(array $config): bool
+{
+    $last = last_push_file($config);
+    clearstatcache(true, $last);
+    $at = is_file($last) ? filemtime($last) : false;
+    return $at === false || time() - $at > AWAY_AFTER_SECONDS;
+}
 
 /**
  * Take a push to `$path`: its status, and what to answer.
@@ -74,7 +98,7 @@ function take_push(array $config, string $path): array
         return [400, ['refused' => $problem]];
     }
     return one_at_a_time($config, function () use ($config, $path, $sent, $sentAt, $json): array {
-        $last = $config['data'] . '/last-push.txt';
+        $last = last_push_file($config);
         if (is_file($last) && $sentAt <= (int) file_get_contents($last)) {
             return [409, ['refused' => 'sent before']];
         }

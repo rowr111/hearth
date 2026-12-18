@@ -20,9 +20,9 @@ from hearth.making.paintings import (
 )
 from hearth.making.works import PAINTING, Occasion, Work, WorkError, Works
 from hearth.storage import transaction
-from hearth.thinking.painting import LookContext, Painter, PaintingContext
+from hearth.thinking.crafts.painting import LookContext, Painter, PaintingContext
+from hearth.thinking.crafts.workshop import LookedBack
 from hearth.thinking.screening import PictureScreener
-from hearth.thinking.workshop import LookedBack
 
 # How strongly painting is remembered; paintings shown at the easel besides the last.
 PAINTING_MEMORY_STRENGTH = 0.6
@@ -48,8 +48,7 @@ class Easel(Maker):
         picture_screener: PictureScreener,
         paintings_folder: Path,
     ) -> None:
-        """`painter` paints, kept in `works` once `picture_screener` passes the picture,
-        which goes in `paintings_folder`."""
+        """Paintings are kept in `works` once `picture_screener` passes the picture."""
         super().__init__(life, crafting)
         self.works = works
         self.painter = painter
@@ -61,9 +60,8 @@ class Easel(Maker):
         return self.painter.can_paint()
 
     def make(self, at: datetime, place: str, doing: str) -> list[str]:
-        """Paint something from its day and earlier paintings, then step back to look
-        and mend it if it likes. It is kept with its picture, and remembered, unless
-        its subject is resting or the picture fails its check; hung if it chose so."""
+        """Paint, then step back and mend it if it likes. Kept and remembered unless its
+        subject is resting or the picture fails its check; hung if it chose so."""
         works, painter = self.works, self.painter
         memory = self.life.memory
         recent = works.paintings(max(SUBJECTS_COMPARED, PAINTINGS_SHOWN + 1))
@@ -151,8 +149,7 @@ class Easel(Maker):
         return _note_lines(work, looked)
 
     def _keep_picture(self, number: int, picture: bytes) -> None:
-        """Keep a painting's picture as <number>.webp in the paintings folder, written
-        whole beside it first, so none is ever half written."""
+        """Keep the picture, written beside it first so none is ever half written."""
         folder = self.paintings_folder
         folder.mkdir(parents=True, exist_ok=True)
         kept = picture_file(folder, number)

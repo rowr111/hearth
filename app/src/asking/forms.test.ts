@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { queuedAtTheDoor, wait } from "../testing/testing";
-import { send } from "./forms";
+import { queuedAtTheDoor, STILL_QUEUED, wait } from "../testing/testing";
+import { ANSWER_WAIT_MS, LATER_EVERY_MS } from "./fetching";
+import { laterAnswer, send } from "./forms";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -86,9 +87,35 @@ it("gives hearth's refusal at the front door as hearth's own", async () => {
   expect(await sent).toEqual({ refused: ["That letter is no longer shown."] });
 });
 
-it("gives up waiting at the front door, as when hearth cannot be reached", async () => {
+it("says a form hearth has not answered in time is queued at the front door, told at once", async () => {
   queuedAtTheDoor(Number.POSITIVE_INFINITY, 200, {});
-  const sent = send("/api/note", { note: "Hi" }, "Trouble.");
-  await wait(16_000);
-  expect(await sent).toEqual({ refused: ["Trouble."] });
+  const told = vi.fn(async () => {});
+  const sent = send("/api/note", { note: "Hi" }, "Trouble.", told);
+  await wait(0);
+  expect(told).toHaveBeenCalledWith(STILL_QUEUED.body);
+  await wait(ANSWER_WAIT_MS + 1000);
+  expect(await sent).toEqual(STILL_QUEUED.body);
+  // A front door that says nothing to say while it waits: as if not reached.
+  vi.mocked(fetch).mockResolvedValue({
+    ok: true,
+    status: 202,
+    json: async () => ({ queued: "a1" }),
+  } as Response);
+  const before = send("/api/note", { note: "Hi" }, "Trouble.");
+  await wait(ANSWER_WAIT_MS + 1000);
+  expect(await before).toEqual({ refused: ["Trouble."] });
+});
+
+it("asks for a queued form's answer until hearth gives it, or the front door forgets it", async () => {
+  const fetching = queuedAtTheDoor(3, 200, { said: "In the mailbox." });
+  const stop = new AbortController();
+  const later = laterAnswer("a1", "Trouble.", stop.signal);
+  await wait(3 * LATER_EVERY_MS - 1);
+  expect(fetching).toHaveBeenCalledTimes(2);
+  await wait(1);
+  expect(await later).toEqual({ said: "In the mailbox." });
+  queuedAtTheDoor(1, 404, {});
+  const forgotten = laterAnswer("a1", "Trouble.", stop.signal);
+  await wait(LATER_EVERY_MS);
+  expect(await forgotten).toBeNull();
 });

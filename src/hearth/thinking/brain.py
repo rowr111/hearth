@@ -1,8 +1,6 @@
 """Asking the model: a Brain sends each call through a provider and pays for every
-attempt from the day's allowance. A call the allowance does not allow is not made,
-and is logged as the resident too tired for it; a model that cannot be reached costs
-nothing, and raises Unreachable or answers None, for a caller that carries on.
-ModelThinker is the base of the thinkers that ask as the resident."""
+attempt from the day's allowance.
+"""
 
 import logging
 from collections.abc import Mapping
@@ -32,10 +30,8 @@ STOPPED_EARLY = "Could not %s: the answer stopped early (%s)."
 
 @dataclass(frozen=True, slots=True)
 class Question:
-    """What a thinker asks the big or small model: `system` and `prompt`, the
-    longest answer, its shape (`schema`, None for plain text) and any picture to
-    look at; and, for the log, what it is `doing` ("make up a tune") and what it is
-    too tired `to` do when the allowance is spent ("play")."""
+    """What a thinker asks a model. `schema` is None for plain text; `doing` ("make up a
+    tune") and `to` ("play") are for the log, `to` when it is too tired."""
 
     system: str
     prompt: str
@@ -48,25 +44,20 @@ class Question:
 
 @dataclass(frozen=True, slots=True)
 class Brain:
-    """A provider's models, asked within the day's allowance (`budget`). Writing
-    uses the big model while the allowance allows it, then the small one; making
-    something of its own asks only the big model, and quick choices only the small
-    one."""
+    """A provider's models, asked within the day's allowance (`budget`)."""
 
     provider: Provider
     budget: Budget
 
     def allowed(self, model: str, to: str) -> bool:
-        """Whether the allowance allows a call to `model`; if not, it is logged as
-        too tired `to` ("paint")."""
+        """Whether `model` is allowed; if not, logs being too tired `to` ("paint")."""
         if self.budget.allows(model):
             return True
         log.info(TOO_TIRED, to)
         return False
 
     def writing_model(self, to: str) -> str | None:
-        """The big model while the allowance allows it, then the small one, then
-        none, logged as too tired `to` ("write")."""
+        """The big model while allowed, then the small one, then None (logged)."""
         for model in (self.provider.writing_model, self.provider.routine_model):
             if self.budget.allows(model):
                 return model
@@ -78,8 +69,7 @@ class Brain:
         return self.budget.allows(self.provider.writing_model)
 
     def ask_big_model(self, question: Question) -> str | None:
-        """The answer's text from the big model at medium effort; None if the
-        allowance does not allow it, the model cannot be reached, or the answer
+        """The big model's answer at medium effort; None if not allowed, unreachable or
         stopped early."""
         return self._ask_model(self.provider.writing_model, "medium", question)
 
@@ -104,10 +94,8 @@ class Brain:
     def ask(
         self, request: Request, doing: str, translating: bool = False
     ) -> str | None:
-        """Send `request` and return the answer's text, or None if it stopped early,
-        which is still paid for (as translating the pages, if it was). `doing` is
-        what it was for, in the log ("write"). Raises Unreachable if the model could
-        not be reached or answered with an error."""
+        """Send `request` and return the answer's text, or None if it stopped early
+        (still paid for). Raises Unreachable if the model could not be reached."""
         answer = self.call(request, doing, translating)
         if answer.stopped != "done":
             log.warning(STOPPED_EARLY, doing, answer.reason)
@@ -122,10 +110,8 @@ class Brain:
             return None
 
     def call(self, request: Request, doing: str, translating: bool = False) -> Answer:
-        """Send `request` and return the whole answer, however it stopped. Each
-        attempt is paid for as soon as it is known; one by a model whose price is
-        not known (a provider's own fallback) is priced as the model asked for.
-        Raises Unreachable as ask does."""
+        """The whole answer, however it stopped. An answer from a model with no known
+        price (a provider's fallback) is paid at the asked-for model's rates."""
 
         def bill(model: str, usage: Usage) -> None:
             if not self.budget.knows(model):
@@ -136,9 +122,8 @@ class Brain:
         return self.provider.send(request, doing, bill)
 
     def call_or_none(self, request: Request, doing: str) -> Answer | None:
-        """The whole answer if it was done or refused, for a caller that needs to
-        know when the model refused; None if the model could not be reached or the
-        answer was cut short (logged as ask logs it)."""
+        """The whole answer if done or refused, so a caller can tell a refusal; None if
+        unreachable or cut short."""
         try:
             answer = self.call(request, doing)
         except Unreachable:

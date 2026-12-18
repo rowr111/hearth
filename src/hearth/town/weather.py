@@ -1,8 +1,6 @@
 """The real weather outside, asked of Open-Meteo once an hour for the owner's rough
-location, the only thing sent (its data is CC BY 4.0, so the pages credit it).
-
-When Open-Meteo cannot be reached, the last weather known counts for a few hours,
-then there is none, and the sky counts as clear and dry.
+location, the only thing sent (its data is CC BY 4.0, so the pages credit it). With
+none known, the sky counts as clear and dry.
 """
 
 import logging
@@ -31,17 +29,18 @@ KEEP_FOR = timedelta(hours=3)
 
 @dataclass(frozen=True, slots=True)
 class Sky:
-    """A kind of weather: Open-Meteo's WMO `codes` for it; how it `reads` ("Outside it
-    is raining") and how its coming `turns` in the feed ("it began to rain"); if it
-    wets the resident outdoors, how that reads (`wets`) and how many times WET_RISES
-    it `soaks`; if it wakes it in the night itself, how that reads (`wakes`); and
-    whether it is `clear`, and `sunny` by day."""
+    """A kind of weather."""
 
+    # Open-Meteo's WMO codes for it.
     codes: tuple[int, ...]
     reads: str
+    # How its coming reads in the feed.
     turns: str
+    # How getting wet in it outdoors reads, if it wets the resident, and how many
+    # times WET_RISES it soaks.
     wets: str | None = None
     soaks: float = 1.0
+    # How waking to it in the night reads, if it wakes the resident.
     wakes: str | None = None
     clear: bool = False
     sunny: bool = False
@@ -245,9 +244,8 @@ class WeatherSource:
         known: Weather | None = None,
         executor: Executor | None = None,
     ) -> None:
-        """`fetch` asks for the weather (see open_meteo); `known` is the last heard,
-        such as before a restart. With an `executor` it asks in the background, so no
-        one waits on the network; without one, it asks and hears at once."""
+        """`known` is the weather last heard. With an `executor` it asks in the
+        background, so no one waits on the network; without one, at once."""
         self._fetch = fetch
         self.known = known
         self._next_try = known.at + REFRESH_EVERY if known is not None else None
@@ -256,8 +254,7 @@ class WeatherSource:
         self._asking: tuple[Future[Any], datetime] | None = None
 
     def current(self, now: datetime) -> Weather | None:
-        """The weather now, asking for it if it is due, or None if it is not known
-        well enough."""
+        """The weather now, asking if due; None if it is not known well enough."""
         if self._asking is not None and self._asking[0].done():
             self._hear()
         if self._asking is None and (self._next_try is None or now >= self._next_try):
@@ -291,8 +288,7 @@ class WeatherSource:
 
 
 def still_counts(weather: Weather | None, now: datetime) -> Weather | None:
-    """The weather heard, if it still counts at `now` (real time): heard no more
-    than KEEP_FOR ago."""
+    """The weather heard, if heard no more than KEEP_FOR before `now` (real time)."""
     if weather is None or now - weather.at > KEEP_FOR:
         return None
     return weather

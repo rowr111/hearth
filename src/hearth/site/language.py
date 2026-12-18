@@ -1,18 +1,11 @@
-"""Which language the pages are shown in: English (American) or Japanese.
-
-A choice made on the pages' picker is kept in a cookie, and wins. Without one, the
-browser's own languages decide (its Accept-Language header): of the two, the one it
-ranks higher, in any region of it (a browser asking for ja-JP gets Japanese, and
-one asking for en-GB the pages' American English), and English when it asks for
-neither. Choosing the browser's own language on the picker clears the cookie
-instead, so the pages follow the browser again.
+"""Which language the pages are shown in, English (American) or Japanese: the picker's
+choice in a cookie, else the one the browser ranks higher, else English.
 """
 
 from hearth.languages import ENGLISH, LANGUAGES
 
-# The cookie keeping the picker's choice, named for hearth: every site served from
-# this machine shares its cookies, whatever its port. How long a choice is kept, in
-# seconds.
+# The picker's cookie, named for hearth, as every site on this machine shares
+# cookies whatever its port; how long a choice is kept, in seconds.
 COOKIE = "hearth_language"
 KEPT_FOR = 365 * 24 * 60 * 60
 # Where the picker's links send a choice.
@@ -20,10 +13,8 @@ PICKER_PATH = "/language"
 
 
 def from_browser(accept_language: str | None) -> str:
-    """Of the two, the language the browser ranks higher in its Accept-Language
-    header ("fr-FR, ja;q=0.9, en;q=0.8"), in any region of it, or English if it asks
-    for neither. One it marks q=0 it does not want, and a part that cannot be read
-    is left out."""
+    """The language of the two the Accept-Language header ranks higher, in any region
+    ("ja-JP" is Japanese), or English if it asks for neither; q=0 means not wanted."""
     ranked = []
     for order, part in enumerate((accept_language or "").split(",")):
         tag, _, parameters = part.partition(";")
@@ -35,8 +26,7 @@ def from_browser(accept_language: str | None) -> str:
 
 
 def _weight(parameters: str) -> float | None:
-    """A language's weight from its parameters ("q=0.8"): 1 if it has none, or None
-    if it cannot be read."""
+    """Its weight from "q=0.8": 1 if it has none, None if it cannot be read."""
     for parameter in parameters.split(";"):
         name, _, value = parameter.strip().partition("=")
         if name.lower() == "q":
@@ -49,16 +39,14 @@ def _weight(parameters: str) -> float | None:
 
 
 def chosen(cookie_header: str | None, accept_language: str | None) -> str:
-    """The language to answer a request in: the picker's choice in its cookie, if it
-    names one of the two, or else the browser's (see from_browser)."""
+    """The picker's choice from its cookie if valid, else the browser's language."""
     kept = _kept(cookie_header)
     return kept if kept in LANGUAGES else from_browser(accept_language)
 
 
 def _kept(cookie_header: str | None) -> str | None:
-    """The picker's choice in a request's Cookie header, if there is one. Read by
-    hand rather than with http.cookies, which stops at the first cookie it cannot
-    read, and other sites on this machine may set any cookies at all."""
+    """The picker's choice in a Cookie header, if any. Read by hand: http.cookies stops
+    at the first cookie it cannot read, and other sites here may set any."""
     for part in (cookie_header or "").split(";"):
         name, _, value = part.strip().partition("=")
         if name == COOKIE:
@@ -67,10 +55,8 @@ def _kept(cookie_header: str | None) -> str | None:
 
 
 def language_cookie(choice: str, accept_language: str | None) -> str:
-    """The Set-Cookie header for choosing `choice` (one of LANGUAGES) on the picker:
-    kept for a year, for every page of hearth's, and out of its scripts' reach; or,
-    when the browser asks for that language anyway, clearing the cookie, so the
-    pages follow the browser again."""
+    """The Set-Cookie header for choosing `choice`, or one clearing the cookie when the
+    browser asks for that language anyway, so the pages follow the browser again."""
     keep = choice != from_browser(accept_language)
     value, age = (choice, KEPT_FOR) if keep else ("", 0)
     return f"{COOKIE}={value}; Max-Age={age}; Path=/; SameSite=Lax; HttpOnly"

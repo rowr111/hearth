@@ -1,9 +1,6 @@
-"""Friendship: how well the resident knows each friend, from steady contact.
-
-It grows with the real days a friend wrote a note it read or left it a gift by name,
-each day counted once and never by what it liked, so no one can play to its taste.
-Nothing fades for GRACE_DAYS away, then a day's worth each FADE_DAYS. It is said in
-words by its level (see LEVELS), never a number, and unlocks nothing.
+"""Friendship: how well the resident knows each friend, from the real days they wrote
+or left a gift by name, never from what it liked, so no one can play to its taste. It
+fades after GRACE_DAYS away, is told in words, never a number, and unlocks nothing.
 """
 
 import sqlite3
@@ -35,9 +32,8 @@ MANY_DAYS = 5
 
 @dataclass(frozen=True, slots=True)
 class Friendship:
-    """How well the resident knows a friend: `standing`, their days of contact less
-    what faded; and on how many real days they wrote a note it read (`wrote`), and
-    left it a gift by name (`gave`)."""
+    """How well it knows a friend: `standing` is days of contact less what faded, and
+    `wrote` and `gave` the real days they wrote a note it read or left a gift."""
 
     standing: int
     wrote: int
@@ -88,8 +84,7 @@ class Friendships:
 
 
 def standing(days: Iterable[date], today: date) -> int:
-    """The days of contact, each counted once, less what faded in each time away
-    between them, and since the last, up to `today` (see faded); never below none."""
+    """Days of contact less what faded in each time away up to `today`, at least 0."""
     left, last = 0, None
     for day in sorted(set(days)):
         if last is not None:
@@ -99,15 +94,12 @@ def standing(days: Iterable[date], today: date) -> int:
 
 
 def faded(since: date, until: date) -> int:
-    """How many days' worth fade from one day of contact until another day: none
-    for GRACE_DAYS, then one for each FADE_DAYS."""
+    """How many days' worth fade between two days of contact."""
     return max(0, ((until - since).days - GRACE_DAYS) // FADE_DAYS)
 
 
 def told(friend: str, friendship: Friendship) -> str | None:
-    """What the resident is told, writing back to `friend` (their name), of how well
-    it knows them and how often they wrote or left gifts ("Mossy is your friend: they
-    have written to you on many days."); None once it all faded."""
+    """What the resident is told of `friend` as it writes back, or None once faded."""
     level = friendship.level
     if level is None:
         return None

@@ -66,10 +66,48 @@ it("schedules its notes a little ahead as it plays, and says when it is over", a
   vi.advanceTimersByTime(250);
   expect(started()).toContainEqual([hertz(72), 3.05]);
   expect(ended).not.toHaveBeenCalled();
-  // Over once its last note has rung out.
+  // Over once its last note has rung out: the bell's chord, its ring and two
+  // thirds more after the tune's end.
   ear.currentTime = 6;
   vi.advanceTimersByTime(250);
+  expect(ended).not.toHaveBeenCalled();
+  ear.currentTime = 6.1;
+  vi.advanceTimersByTime(250);
   expect(ended).toHaveBeenCalledOnce();
+});
+
+it("is over once its own sounds have rung out, not the keyboard's longest", async () => {
+  const PIANO = tuneNotes({
+    notes: [{ at: 0, seconds: 1, pitches: [69], under: false }],
+  });
+  fakeHearth((path) => (path === tunePath(NUMBER + 2) ? PIANO : undefined));
+  const ended = vi.fn();
+  await playTune(NUMBER + 2, ended);
+  ear.currentTime = 1.5;
+  vi.advanceTimersByTime(250);
+  expect(ended).toHaveBeenCalledOnce();
+});
+
+it("starts a note shorter than its sound's attack on time, at its loudest as it ends, and lets every note ring out", async () => {
+  const FLUTE = tuneNotes({
+    sound: "flute",
+    notes: [{ at: 0, seconds: 0.04, pitches: [69], under: false }],
+  });
+  fakeHearth((path) => (path === tunePath(NUMBER + 3) ? FLUTE : undefined));
+  await playTune(NUMBER + 3, vi.fn());
+  const end = 0.05 + 0.04;
+  const note = ear.gains.find(
+    (gain) => gain.gain.linearRampToValueAtTime.mock.calls.length > 0,
+  );
+  expect(note?.gain.linearRampToValueAtTime).toHaveBeenCalledExactlyOnceWith(
+    1,
+    end,
+  );
+  expect(note?.gain.setTargetAtTime).toHaveBeenCalledWith(0, end, 0.04);
+  // Five of the release's time constants (a third of the flute's ring each).
+  for (const tone of ear.oscillators) {
+    expect(tone.stopped).toBeCloseTo(end + 0.2);
+  }
 });
 
 it("stops when asked, scheduling nothing more", async () => {

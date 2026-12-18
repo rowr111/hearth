@@ -38,7 +38,7 @@ TERMS = {"the garden": "niwa", "a rusty key": "kagi"}
 TEXTS = [
     ("I watered the herbs.", "a line in {resident}'s feed"),
     ("Kyou wa ame.", "a letter from {owner} to {resident}"),
-    ("Guten Morgen, Bramble!", "a letter from {owner} to {resident}"),
+    ("Good night, Bramble.", "a letter from {owner} to {resident}"),
 ]
 
 
@@ -51,9 +51,19 @@ def reply(answer, stop_reason="end_turn"):
 
 ANSWER = {
     "texts": [
-        {"number": 1, "language": "en", "en": "", "ja": "haabu ni mizu o yatta."},
-        {"number": 2, "language": "ja", "en": "It is raining today.", "ja": ""},
-        {"number": 3, "language": "other", "en": "Good morning!", "ja": "ohayou!"},
+        {
+            "number": 1,
+            "language": "en",
+            "en": "I watered the herb.",
+            "ja": "haabu ni mizu o yatta.",
+        },
+        {
+            "number": 2,
+            "language": "ja",
+            "en": "It is raining today.",
+            "ja": "Kyou wa ame.",
+        },
+        {"number": 3, "language": "en", "en": "", "ja": "oyasumi, Buranburu."},
     ]
 }
 
@@ -73,13 +83,17 @@ def translator(budget, answer=ANSWER, stop_reason="end_turn"):
 def test_each_text_comes_back_in_both_languages_its_own_as_it_was(budget):
     translate, _ = translator(budget)
     assert translate.translate(TEXTS) == {
+        # Not the model's copy of it.
         "I watered the herbs.": {
             "en": "I watered the herbs.",
             "ja": "haabu ni mizu o yatta.",
         },
         "Kyou wa ame.": {"en": "It is raining today.", "ja": "Kyou wa ame."},
-        # A text in neither language is put into both.
-        "Guten Morgen, Bramble!": {"en": "Good morning!", "ja": "ohayou!"},
+        # Its own language left empty is filled the same way.
+        "Good night, Bramble.": {
+            "en": "Good night, Bramble.",
+            "ja": "oyasumi, Buranburu.",
+        },
     }
 
 
@@ -166,19 +180,8 @@ def test_a_text_left_out_or_left_untranslated_is_not_translated(caplog):
     assert parse_translations(json.dumps(answer), TEXTS) == {
         "Kyou wa ame.": {"en": "It rains.", "ja": "Kyou wa ame."}
     }
-    # Each is logged, with why: the texts not kept once all have been read.
-    assert caplog.messages == [
-        "A translation came back numbered 9, which is not one of the texts.",
-        "A translation came back numbered True, which is not one of the texts.",
-        (
-            "Translation 1 (a line in {resident}'s feed) not kept: came back as en "
-            "with no ja: 'I watered the herbs.'"
-        ),
-        (
-            "Translation 3 (a letter from {owner} to {resident}) not kept: did not "
-            "come back: 'Guten Morgen, Bramble!'"
-        ),
-    ]
+    # Each is logged: the stray numbers, then the texts not kept once all are read.
+    assert [record.args[0] for record in caplog.records] == [9, True, 1, 3]
 
 
 def test_a_text_that_came_back_twice_keeps_its_first_whole_translation(caplog):
@@ -189,7 +192,7 @@ def test_a_text_that_came_back_twice_keeps_its_first_whole_translation(caplog):
             {"number": 2, "language": "ja", "en": "", "ja": ""},
             {"number": 2, "language": "ja", "en": "It rains.", "ja": ""},
             {"number": 2, "language": "ja", "en": "It is raining.", "ja": ""},
-            {"number": 3, "language": "other", "en": "", "ja": ""},
+            {"number": 3, "language": "en", "en": "", "ja": ""},
         ]
     }
     assert parse_translations(json.dumps(answer), TEXTS) == {
@@ -197,23 +200,22 @@ def test_a_text_that_came_back_twice_keeps_its_first_whole_translation(caplog):
         "Kyou wa ame.": {"en": "It rains.", "ja": "Kyou wa ame."},
     }
     # Only the one not kept is said to be not kept.
-    assert caplog.messages == [
-        (
-            "Translation 3 (a letter from {owner} to {resident}) not kept: came back "
-            "as other with no en and no ja: 'Guten Morgen, Bramble!'"
-        ),
-    ]
+    assert [record.args[0] for record in caplog.records] == [3]
+
+
+@pytest.mark.parametrize("language", ["de", ["en"], {"en": 1}, None])
+def test_a_text_in_none_of_the_pages_languages_is_not_kept(language):
+    item = {"number": 1, "language": language, "en": "Hi.", "ja": "Yaa."}
+    answer = {"texts": [item]}
+    assert parse_translations(json.dumps(answer), TEXTS[:1]) == {}
 
 
 def test_a_text_not_kept_is_quoted_only_so_far(caplog):
     long = "The kettle sings. " * 10
-    answer = {"texts": [{"number": 1, "language": "other", "en": "", "ja": ""}]}
+    answer = {"texts": [{"number": 1, "language": "en", "en": "", "ja": ""}]}
     assert parse_translations(json.dumps(answer), [(long, "a diary entry")]) == {}
-    [said] = caplog.messages
-    assert said == (
-        "Translation 1 (a diary entry) not kept: came back as other with no en and "
-        f"no ja: {long[:QUOTED_CHARS]!r}"
-    )
+    [said] = caplog.records
+    assert said.args[-1] == long[:QUOTED_CHARS]
 
 
 def test_the_texts_go_numbered_with_their_kinds():

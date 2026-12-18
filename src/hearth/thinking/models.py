@@ -1,9 +1,5 @@
 """The models hearth knows (models/models.toml): how to reach each provider and its
-two models, and what every model costs.
-
-A provider is reached through a kind of API, with its key in .env under the name the
-file gives; it has a big model for writing and a small one for the rest, unless .env
-chooses others (see config). Every model that can be used needs its prices listed,
+two models, and what every model costs. Every usable model needs its prices listed,
 as the daily allowance counts every call.
 """
 
@@ -47,22 +43,23 @@ class ModelsError(HearthError):
 
 @dataclass(frozen=True, slots=True)
 class ProviderSettings:
-    """How to reach a provider and which models to use: `api` is the kind of API,
-    `address` where if not its usual one, `key` the .env setting holding its key;
-    `writing` its big model, `routine` its small one (empty for .env to name), and
-    `search` what a web search costs. A `free` one runs on one's own machine, costs
-    nothing and needs an address. Through the openai API, `effort` says whether to
-    send an effort, `length` what the server calls an answer's most, and `extra`
-    fields to send with every request."""
+    """How to reach a provider and which models to use."""
 
     name: str
     api: str
+    # Its big model and its small one (empty for .env to name).
     writing: str
     routine: str
+    # What a web search costs.
     search: float = 0.0
+    # Where to reach it, if not at its usual address.
     address: str | None = None
+    # The .env setting holding its key.
     key: str | None = None
+    # Runs on one's own machine: costs nothing, and needs an address.
     free: bool = False
+    # Through the openai API only: whether to send an effort, the request field for
+    # an answer's most tokens, and fields to send with every request.
     effort: bool = True
     length: str = "max_completion_tokens"
     extra: Mapping[str, Any] = field(default_factory=dict)
@@ -70,8 +67,7 @@ class ProviderSettings:
 
 @dataclass(frozen=True, slots=True)
 class Models:
-    """Each provider's settings, by the provider's name, and every model's rates, by
-    the model's name."""
+    """Each provider's settings and every model's rates, by name."""
 
     providers: Mapping[str, ProviderSettings]
     rates: Mapping[str, Rates]
@@ -83,9 +79,8 @@ class Models:
         routine: str | None = None,
         address: str | None = None,
     ) -> ProviderSettings:
-        """The provider's settings, with `writing`, `routine` and `address` in place
-        of its own where given (as chosen in .env). Raises ModelsError, saying why, if
-        the choice cannot be used."""
+        """The provider's settings, with .env's `writing`, `routine` and `address` where
+        given. Raises ModelsError, saying why, if the choice cannot be used."""
         choices = ", ".join(sorted(self.providers))
         if not provider:
             raise ModelsError(
@@ -126,9 +121,7 @@ class Models:
         return chosen
 
     def prices(self, chosen: ProviderSettings) -> Prices:
-        """What every model costs, as the budget counts it, with the chosen writing
-        model's share and the provider's price for a search (nothing at all, with a
-        free provider)."""
+        """The budget's prices for the chosen provider."""
         return Prices(
             self.rates,
             search=chosen.search,

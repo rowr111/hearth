@@ -232,7 +232,7 @@ def test_a_look_missing_a_picture_or_drawing_the_town_s_is_refused(
 def test_a_broken_look_says_which_look(tmp_path):
     look = tmp_path / "fox.txt"
     look.write_text(obj("inside"))
-    with pytest.raises(ArtError, match="In the look fox.txt: .*size in tiles"):
+    with pytest.raises(ArtError, match=r"In the look fox.txt: .*size in tiles"):
         load_art(look)
 
 

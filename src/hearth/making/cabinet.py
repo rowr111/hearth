@@ -1,9 +1,6 @@
 """The gallery's cabinet, where the resident's writing is kept for anyone to read:
-loose, or filed in folders it names itself (see file), at most MOST_TOP_FOLDERS at
-the top and MOST_IN_FOLDER inside each, never deeper. It holds IN_CABINET, a serial
-counting as one; past that, what it takes out goes to the archive (see take_out),
-the oldest if it takes out too few. A serial taken out that goes on comes back
-loose, and an emptied folder is let go.
+loose, or in folders it names itself, one deep at most. Past IN_CABINET (a serial
+counts as one), the oldest go to the archive.
 """
 
 import sqlite3
@@ -18,8 +15,7 @@ from hearth.storage import columns, db_time, exists, from_row
 from hearth.words import fold
 
 IN_CABINET = 50
-# The cabinet's folders: how many at its top, how many inside each of those, and
-# how long a name.
+# Folders: how many at the top, how many inside each, and how long a name.
 MOST_TOP_FOLDERS = 8
 MOST_IN_FOLDER = 5
 MOST_FOLDER_CHARS = 24
@@ -27,8 +23,7 @@ MOST_FOLDER_CHARS = 24
 
 @dataclass(frozen=True, slots=True)
 class Folder:
-    """A folder of the cabinet: its name, the folder at the top of the cabinet it
-    is inside (None, at the top itself), and when it was made."""
+    """A folder of the cabinet; `inside` is the top folder it is in, None at the top."""
 
     id: int
     name: str
@@ -38,9 +33,7 @@ class Folder:
 
 @dataclass(frozen=True, slots=True)
 class Kept:
-    """Something in the gallery's cabinet, or its archive: a piece on its own (no
-    `serial`, and `parts` the piece alone), or a serial with its parts so far, in
-    order."""
+    """A piece on its own (no `serial`), or a serial with its parts so far, in order."""
 
     serial: Serial | None
     parts: tuple[Work, ...]
@@ -62,18 +55,15 @@ class Kept:
 
 
 class Cabinet:
-    """Its writing as the gallery's cabinet keeps it, and the cabinet's folders (the
-    works table's folder and archived columns, and the folders table)."""
+    """The writing in the gallery's cabinet and its archive, and the folders."""
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
         self.works = Works(conn)
 
     def in_cabinet(self) -> list[Kept]:
-        """Its writing as the gallery's cabinet keeps it, loose or filed, not taken
-        out to the archive: newest first, by when a piece, or a serial's newest
-        part, was written; a serial once, with all its parts. It may be over
-        IN_CABINET until the resident next tidies it (see archive_oldest)."""
+        """Its writing in the cabinet, newest first, a serial once with all its parts.
+        It may be over IN_CABINET until the resident next tidies it."""
         return self._kept(archived=False)
 
     def archived(self) -> list[Kept]:
@@ -81,18 +71,15 @@ class Cabinet:
         return self._kept(archived=True)
 
     def folders(self) -> list[Folder]:
-        """The cabinet's folders, by name: those at its top, and those inside
-        them."""
+        """Every folder of the cabinet, by name."""
         rows = self.conn.execute(
             f"SELECT {columns(Folder)} FROM folders ORDER BY name, id"
         )
         return [from_row(Folder, row) for row in rows]
 
     def file(self, kept: Kept, name: str, inside: str | None, at: datetime) -> Folder:
-        """File `kept` (a serial whole) in the folder named `name`, at the top or, with
-        `inside`, in that top folder; made at `at` if there is none (names match but
-        for case, spaces and marks), and a piece in the archive brought back. Returns
-        the folder; raises WorkError for one that cannot be made."""
+        """File `kept` (a serial whole) in the folder `name`, in `inside` if given, made
+        if need be; brought back from the archive. Raises WorkError if it cannot be."""
         with storage.transaction(self.conn):
             top = None
             if inside is not None:
@@ -106,9 +93,8 @@ class Cabinet:
         return folder
 
     def folder_named(self, name: str, inside: str | None = None) -> Folder | None:
-        """The folder named `name` (but for case, spaces and marks, cut to fit as a
-        name is), at the top of the cabinet or, with `inside`, inside the one at its
-        top named that; None if there is none."""
+        """The folder named `name` (ignoring case, spaces and marks), at the top or in
+        `inside`; None if there is none."""
         top = None
         if inside is not None:
             top = _named(inside, self._beside(None))
@@ -117,8 +103,7 @@ class Cabinet:
         return _named(name, self._beside(top.id if top else None))
 
     def rename_folder(self, folder: Folder, name: str) -> Folder:
-        """Call `folder` `name`, cut at a word to fit: the folder renamed. Raises
-        WorkError if another beside it has that name."""
+        """`folder` renamed; raises WorkError if one beside it has that name."""
         name = fitted(name, MOST_FOLDER_CHARS, "A folder's name")
         with storage.transaction(self.conn):
             other = _named(name, self._beside(folder.inside))
@@ -138,8 +123,7 @@ class Cabinet:
             )
 
     def archive_oldest(self, most: int = IN_CABINET) -> list[Kept]:
-        """Take out to the archive whatever in the cabinet is past its newest
-        `most`, the oldest first: those taken out."""
+        """Take out to the archive all but the newest `most`: those taken out."""
         with storage.transaction(self.conn):
             past = self.in_cabinet()[most:]
             for kept in past:
@@ -147,8 +131,7 @@ class Cabinet:
         return past
 
     def drop_empty_folders(self) -> list[Folder]:
-        """Let go of every folder with nothing in it, nor in any folder inside it:
-        those let go."""
+        """Let go of every folder with nothing in it, at any depth: those let go."""
         dropped: list[Folder] = []
         with storage.transaction(self.conn):
             # Those inside others first, so a folder at the top emptied by it goes.
@@ -179,8 +162,7 @@ class Cabinet:
         return kept
 
     def _beside(self, inside: int | None) -> list[Folder]:
-        """The folders at the top of the cabinet (`inside` None), or inside the
-        folder `inside`."""
+        """The folders at the top (`inside` None), or inside the folder `inside`."""
         rows = self.conn.execute(
             f"SELECT {columns(Folder)} FROM folders WHERE inside IS ? "
             "ORDER BY name, id",
@@ -189,10 +171,8 @@ class Cabinet:
         return [from_row(Folder, row) for row in rows]
 
     def _folder_named(self, name: str, inside: int | None, at: datetime) -> Folder:
-        """The folder named `name` (but for case, spaces and marks) at the top of
-        the cabinet, or inside the folder `inside`; made at `at` if there is none,
-        cut at a word to fit. Raises WorkError if it cannot be made: there are as
-        many there as there may be, or `inside` is inside another already."""
+        """The folder named `name` at the top or in `inside`, made if there is none.
+        Raises WorkError if there is no room for it, or `inside` is not at the top."""
         name = fitted(name, MOST_FOLDER_CHARS, "A folder's name")
         beside = self._beside(inside)
         found = _named(name, beside)
@@ -219,8 +199,7 @@ class Cabinet:
 
 
 def _named(name: str, folders: Sequence[Folder]) -> Folder | None:
-    """The one of `folders` named `name`, but for case, spaces and marks, once cut
-    to fit as a name is; None if none is (or `name` is empty)."""
+    """Which of `folders` is named `name` (fitted), ignoring case, spaces and marks."""
     if not name.strip():
         return None
     wanted = fold(fitted(name, MOST_FOLDER_CHARS, "A folder's name"))
@@ -228,8 +207,7 @@ def _named(name: str, folders: Sequence[Folder]) -> Folder | None:
 
 
 def _whole(kept: Kept) -> tuple[str, int]:
-    """Which works `kept` is, for a query's WHERE and its value: a serial's every
-    part, or the piece."""
+    """The WHERE clause and value for `kept`: a serial's every part, or the piece."""
     if kept.serial is not None:
         return "serial = ?", kept.serial.id
     return "id = ?", kept.parts[0].id

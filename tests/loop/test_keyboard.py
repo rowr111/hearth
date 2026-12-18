@@ -9,8 +9,8 @@ from hearth.making.works import MUSIC, Occasion, Works
 from hearth.resident.crafts import Crafts
 from hearth.resident.interests import Interests
 from hearth.resident.practice import Practice
-from hearth.thinking.composing import Composed
-from hearth.thinking.workshop import LookedBack
+from hearth.thinking.crafts.composing import Composed
+from hearth.thinking.crafts.workshop import LookedBack
 from hearth.town.clock import ManualClock
 
 # --- Making up a tune at the keyboard ---------------------------------------------

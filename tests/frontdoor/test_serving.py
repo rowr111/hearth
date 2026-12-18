@@ -2,8 +2,10 @@
 what hearth last sent, in each visitor's language, over HTTPS alone."""
 
 import base64
+import gzip
 import http.client
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -297,12 +299,25 @@ def test_a_new_shell_takes_the_place_of_the_old(front_door, tmp_path):
         200,
         {"shell": "def456", "paintings": [], "tunes": []},
     )
-    assert ask(front_door, "/assets/index-1.js")[0] == 404
     assert ask(front_door, "/assets/index-2.js")[2] == "2"
+    # A page loaded from the one before still gets its files.
+    old_script = SHELL["files"]["/assets/index-1.js"]
+    assert ask(front_door, "/assets/index-1.js")[2] == old_script
     push(front_door, "/from-hearth/shell", {**newer, "version": "ghi789"})
     # The one before is kept a while for visitors still reading it, no more.
     folders = [path for path in (tmp_path / "shells").iterdir() if path.is_dir()]
     assert len(folders) == 2
+    assert ask(front_door, "/assets/index-1.js")[0] == 404
+
+
+def test_the_app_s_page_names_its_shell_s_version(front_door):
+    page = "<!doctype html><html><head><title>the town</title></head><body></body>"
+    push(front_door, "/from-hearth/shell", {**SHELL, "page": page})
+    served = ask(front_door, "/letters")[2]
+    named = re.search(r'<meta name="hearth-version" content="([^"]*)">', served)
+    assert named is not None
+    assert named[1] == SHELL["version"]
+    assert served.replace(named[0], "") == page
 
 
 def test_data_is_served_as_sent_in_the_visitor_s_language(front_door):
@@ -477,3 +492,82 @@ def test_tunes_are_kept_by_their_numbers_and_served_to_anyone(front_door):
 def test_tunes_that_are_not_numbered_notes_are_refused_whole(front_door, sent):
     assert push(front_door, "/from-hearth/tunes", sent)[0] == 400
     assert picture_at(front_door, "/tunes/7.json")[0] == 404
+
+
+# --- How long a browser keeps what it is sent, and compressing it -----------------
+
+GZIP = {"Accept-Encoding": "gzip, deflate, br"}
+
+
+def raw_at(port, path, headers=None):
+    """The status, headers and bytes of what the front door serves at `path`."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request("GET", path, headers=headers or {})
+        response = connection.getresponse()
+        return response.status, dict(response.getheaders()), response.read()
+    finally:
+        connection.close()
+
+
+def test_the_app_s_files_are_kept_a_year_and_the_rest_checked_each_time(front_door):
+    push(front_door, "/from-hearth/shell", SHELL)
+    push(front_door, "/from-hearth/painting", painting(7))
+    push(front_door, "/from-hearth/tunes", {"tunes": [{"number": 7, "tune": NOTES}]})
+    kept = {
+        "/assets/index-1.js": "public, max-age=31536000, immutable",
+        "/style.css": "no-cache",
+        "/api/town/art": "no-cache",
+        "/api/town/map": "no-cache",
+        "/paintings/7.webp": "no-cache",
+        "/tunes/7.json": "no-cache",
+    }
+    for path, cache in kept.items():
+        status, headers, _ = raw_at(front_door, path)
+        assert (status, headers["Cache-Control"]) == (200, cache), path
+        # Asked again with its ETag, it is not sent again while unchanged.
+        tag = headers["ETag"]
+        status, headers, body = raw_at(front_door, path, {"If-None-Match": tag})
+        assert (status, body, headers["ETag"]) == (304, b"", tag), path
+        assert raw_at(front_door, path, {"If-None-Match": 'W/"other"'})[0] == 200
+    # The page names the app's files of the moment, so it is never kept.
+    status, headers, _ = raw_at(front_door, "/")
+    assert headers["Cache-Control"] == "no-store"
+    assert "ETag" not in headers
+
+
+def test_data_is_never_kept_but_not_sent_again_while_unchanged(front_door):
+    push(front_door, "/from-hearth/data", DATA)
+    status, headers, _ = raw_at(front_door, "/api/details")
+    assert (status, headers["Cache-Control"]) == (200, "no-store")
+    tag = headers["ETag"]
+    for named in (tag, tag.removeprefix("W/"), f'W/"other", {tag}'):
+        assert raw_at(front_door, "/api/details", {"If-None-Match": named})[0] == 304
+    changed = {"data": {"en": {"/api/details": '{"heading": "More details"}'}}}
+    push(front_door, "/from-hearth/data", changed)
+    status, headers, body = raw_at(front_door, "/api/details", {"If-None-Match": tag})
+    assert (status, json.loads(body)) == (200, {"heading": "More details"})
+    assert headers["ETag"] != tag
+
+
+def test_text_is_gzipped_for_a_browser_that_takes_it(front_door):
+    art = json.dumps({"tiles": ["grass"] * 400})
+    push(front_door, "/from-hearth/shell", {**SHELL, "art": art})
+    big = PICTURE + bytes(2000)
+    push(front_door, "/from-hearth/painting", painting(7, big))
+    status, headers, body = raw_at(front_door, "/api/town/art", GZIP)
+    assert (headers["Content-Encoding"], headers["Vary"]) == ("gzip", "Accept-Encoding")
+    assert gzip.decompress(body).decode() == art
+    for refusing in ({}, {"Accept-Encoding": "gzip;q=0"}, {"Accept-Encoding": "br"}):
+        status, headers, body = raw_at(front_door, "/api/town/art", refusing)
+        assert "Content-Encoding" not in headers
+        assert body.decode() == art
+    # Not what is too small to gain by it, nor a painting, compressed already.
+    assert "Content-Encoding" not in raw_at(front_door, "/style.css", GZIP)[1]
+    status, headers, body = raw_at(front_door, "/paintings/7.webp", GZIP)
+    assert (status, "Content-Encoding" in headers, body) == (200, False, big)
+
+
+def test_the_host_s_own_cache_headers_are_turned_off():
+    rules = (FRONT_DOOR / "public" / ".htaccess").read_text(encoding="utf-8")
+    assert "ExpiresActive Off" in rules

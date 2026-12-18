@@ -1,8 +1,5 @@
-"""What each night's reflection made of its day.
-
-Each night the resident sums up its day in a few sentences of its own, and leaves
-itself a few notes for the next day. It carries only the latest notes: each night's
-replace the night before's, so it carries over the ones it still wants.
+"""What each night's reflection made of its day: a short summary, and a few notes for
+the next day, which replace the night before's.
 """
 
 import json

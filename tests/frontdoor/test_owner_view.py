@@ -90,6 +90,12 @@ def queued_id(answer):
     return json.loads(body)["queued"]
 
 
+def away(folder):
+    """Make hearth's last push long enough ago that it is away."""
+    long_ago = time.time() - door_constant("from_hearth.php", "AWAY_AFTER_SECONDS") - 2
+    os.utime(folder / "last-push.txt", (long_ago, long_ago))
+
+
 def test_the_owner_s_pages_and_view_are_theirs_alone(front_door, owner, friend):
     push(
         front_door,
@@ -129,10 +135,16 @@ def test_the_owner_s_view_is_not_given_once_it_is_old(front_door, tmp_path, owne
     frame = tmp_path / "sent-views" / "keeper" / "en" / "frame.json"
     long_ago = time.time() - 91
     os.utime(frame, (long_ago, long_ago))
-    assert ask(front_door, "/api/frame", headers=on(owner))[0] == 503
+    assert (
+        ask(front_door, "/api/frame", headers=on(owner))[2]
+        == PUBLIC_VIEW["en"]["/api/frame"]
+    )
     # Hearth sends it again while the owner is watching.
     push(front_door, "/from-hearth/data", {"views": {"keeper": OWNER_VIEW}})
-    assert ask(front_door, "/api/frame", headers=on(owner))[0] == 200
+    assert (
+        ask(front_door, "/api/frame", headers=on(owner))[2]
+        == OWNER_VIEW["en"]["/api/frame"]
+    )
 
 
 def test_a_view_not_sent_for_a_while_is_deleted(front_door, tmp_path):
@@ -207,6 +219,25 @@ def test_an_answer_is_told_only_to_the_device_that_asked(front_door, tmp_path, o
     another = device_of(log_in(front_door, owner_link(tmp_path))[1])
     for device in (another, None):
         assert ask(front_door, f"/api/answer?id={item}", headers=on(device))[0] == 404
+
+
+def test_a_form_is_refused_while_hearth_is_away_and_taken_once_it_is_back(
+    front_door, tmp_path, owner
+):
+    away(tmp_path)
+    status, _, body = form(front_door, owner, "/api/note", {"note": "Hi!"})
+    [said] = json.loads(body)["refused"]
+    assert (status, bool(said)) == (503, True)
+    assert queued(tmp_path) == []
+    # Back again: taken, with what the app says while it waits, asked again too.
+    turn(front_door)
+    status, _, body = form(front_door, owner, "/api/note", {"note": "Hi!"})
+    taken = json.loads(body)
+    assert status == 202
+    assert taken["waiting"]
+    asking = f"/api/answer?id={taken['queued']}"
+    status, _, body = ask(front_door, asking, headers=on(owner))
+    assert (status, json.loads(body)["waiting"]) == (202, taken["waiting"])
 
 
 @pytest.mark.parametrize(
@@ -298,11 +329,36 @@ def test_the_owner_s_search_or_question_is_asked_of_hearth(
         assert ask(front_door, "/api/friends?q=moss", headers=on(someone))[0] == 404
 
 
+def test_a_search_asked_before_a_form_was_answered_is_asked_again(front_door, owner):
+    search = "/api/friends?q=moss"
+    before = queued_id(ask(front_door, search, headers=on(owner)))
+    revoking = queued_id(form(front_door, owner, "/api/revoke", {"person": FRIEND}))
+    # Not yet answered: the same asking.
+    assert queued_id(ask(front_door, search, headers=on(owner))) == before
+    turn(front_door, {revoking: {"status": 200, "body": {"said": "Revoked."}}})
+    after = queued_id(ask(front_door, search, headers=on(owner)))
+    assert after != before
+    assert queued_id(ask(front_door, search, headers=on(owner))) == after
+
+
+def test_a_take_down_asked_in_an_open_month_keeps_the_month(
+    front_door, tmp_path, owner
+):
+    push(front_door, "/from-hearth/data", {"views": {"keeper": OWNER_VIEW}})
+    queued_id(ask(front_door, "/api/note?hide=4&month=2026-11", headers=on(owner)))
+    (kept,) = queued(tmp_path)
+    assert json.loads(kept["fields"]) == {"hide": "4", "month": "2026-11"}
+    # A month alone is not a question: it is not asked of hearth.
+    assert ask(front_door, "/api/note?month=2026-11", headers=on(owner))[0] != 202
+    assert len(queued(tmp_path)) == 1
+
+
 def test_the_picker_goes_back_to_the_owner_s_pages_for_the_owner_alone(
     front_door, owner, friend
 ):
-    picking = "/language?to=en&back=/friends"
-    assert ask(front_door, picking, headers=on(owner))[1]["Location"] == "/friends"
+    picking = "/language?to=en&back=/friends%3Fq%3Dmoss"
+    back = "/friends?q=moss"
+    assert ask(front_door, picking, headers=on(owner))[1]["Location"] == back
     for someone in (friend, None):
         assert ask(front_door, picking, headers=on(someone))[1]["Location"] == "/"
 
@@ -428,9 +484,10 @@ def test_a_friend_s_view_is_theirs_alone(front_door, tmp_path, friend):
     # The rest of what they see is what everyone sees.
     frame = ask(front_door, "/api/frame", headers=on(friend))[2]
     assert frame == EVERYONE["en"]["/api/frame"]
-    # Another friend never sees it: theirs is not here until hearth sends it.
+    # Another friend never sees it: until hearth sends theirs, they see everyone's.
     bea = device_of(log_in(front_door, invite(tmp_path, BEA, "Bea"))[1])
-    assert ask(front_door, "/api/letters", headers=on(bea))[0] == 503
+    letters = ask(front_door, "/api/letters", headers=on(bea))[2]
+    assert letters == EVERYONE["en"]["/api/letters"]
     for path in ("/api/letters", "/api/town/cards"):
         assert ask(front_door, path)[2] == EVERYONE["en"][path]
 
@@ -458,6 +515,27 @@ def test_a_friend_s_view_is_not_given_once_it_is_old(front_door, tmp_path, frien
     assert ask(front_door, "/api/letters", headers=on(friend))[0] == 503
     push(front_door, DATA, {"views": {FRIEND: MOSSYS}})
     assert ask(front_door, "/api/letters", headers=on(friend))[0] == 200
+
+
+def test_while_hearth_is_away_what_was_sent_is_given_however_old(
+    front_door, tmp_path, owner, friend
+):
+    piece = "/api/writing?work=12"
+    everyone = {"en": {**EVERYONE["en"], piece: '{"text": "A poem"}'}}
+    views = {"keeper": OWNER_VIEW, FRIEND: MOSSYS}
+    push(front_door, DATA, {"data": everyone, "views": views})
+    long_ago = time.time() - 10 * 60
+    for kept in ("sent", "sent-views"):
+        for piece_file in (tmp_path / kept).rglob("*.json"):
+            os.utime(piece_file, (long_ago, long_ago))
+    away(tmp_path)
+    for device, path, given in (
+        (owner, "/api/frame", OWNER_VIEW),
+        (owner, "/api/note", OWNER_VIEW),
+        (friend, "/api/letters", MOSSYS),
+        (None, piece, everyone),
+    ):
+        assert ask(front_door, path, headers=on(device))[2] == given["en"][path]
 
 
 # --- A month of earlier letters -----------------------------------------------------

@@ -1,5 +1,4 @@
-"""Logging in at the front door (see its signing_in.php): the page a link opens, the
-devices it logs in, logging out, who is logged in, and the page on how it works."""
+"""Logging in and out at the front door (see its signing_in.php)."""
 
 import json
 import sqlite3
@@ -439,9 +438,8 @@ def test_a_request_refused_as_from_elsewhere_is_not_counted(front_door, tmp_path
 
 
 def test_the_front_door_s_own_english_is_hearth_s():
-    """The front door's words until hearth sends them (DOOR_WORDS) are the English
-    wording's [door], with the owner and the resident named for when there is no
-    one to name."""
+    """DOOR_WORDS, used until hearth sends its words, are the English [door] wording,
+    with stand-in names for the owner and the resident."""
     english = tomllib.loads(
         (PROJECT_ROOT / "web" / "words" / "en.toml").read_text(encoding="utf-8")
     )["door"]

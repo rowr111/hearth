@@ -15,7 +15,7 @@ from hearth.making.tunes import read_tune
 from hearth.making.works import MUSIC, PAINTING, Occasion, Works
 from hearth.resident.crafts import Crafts
 from hearth.state import OnTheBench, on_the_bench
-from hearth.thinking.composing import read_back
+from hearth.thinking.crafts.composing import read_back
 from hearth.thinking.providers.request import Picture
 from hearth.town.clock import ManualClock
 

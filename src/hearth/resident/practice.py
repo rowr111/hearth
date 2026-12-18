@@ -1,10 +1,6 @@
-"""How good the resident is at each of its crafts, and how it goes rusty.
-
-Each go at a craft (tinkering, writing, or a craft of its own) counts toward its
-level, which climbs quickly at first and more slowly later. After RUST_AFTER without
-a go, coming back costs part of what it had built up: a quarter, rising to half by
-MOST_RUST_AFTER away, never more. Until it is back where it was, each go counts
-CATCH_UP times. Times are the town's (see clock), so a week here is a town week.
+"""How good the resident is at each of its crafts, and how it goes rusty: time away
+costs part of what it built up, which it then wins back faster. Times are the town's,
+so a week here is a town week.
 """
 
 import sqlite3
@@ -76,9 +72,8 @@ def level_of(credit: float) -> str:
 
 
 def climbed(before: Standing | None, after: Standing) -> str | None:
-    """How reaching a new level reads, if a go just reached one for the first time:
-    not when it is only working back up, after going rusty, to a level it had
-    before, but when working back up takes it past the highest it ever reached."""
+    """How a new level reads, if a go just reached it for the first time: never for one
+    it is only winning back after going rusty."""
     if before is None:
         return None
     levels = [word for _, word in reversed(LEVELS)]
@@ -137,8 +132,7 @@ class Practice:
         return self.standings().get(craft)
 
     def standings(self) -> dict[str, Standing]:
-        """How it stands at every craft it has had a go at, the most practiced
-        first."""
+        """How it stands at every craft it has tried, the most practiced first."""
         rows = self.conn.execute(
             f"SELECT {_COLUMNS} FROM practice ORDER BY goes DESC, craft"
         ).fetchall()
@@ -146,8 +140,7 @@ class Practice:
         return {standing.craft: standing for standing in standings}
 
     def described(self, now: datetime) -> dict[str, str]:
-        """Each craft's level in words, with whether it is rusty, the most practiced
-        first."""
+        """Each craft's level in words, rusty or not, the most practiced first."""
         return {
             craft: standing.describe(now)
             for craft, standing in self.standings().items()

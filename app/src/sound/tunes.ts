@@ -26,8 +26,8 @@ const WOBBLE = 4;
 type Tone = { wave: OscillatorType; times: number; level: number };
 
 // A sound of the keyboard. Times in seconds: `fade` is how long a held note takes
-// to fall to about a third (null holds steady); `off` is how far out of tune it is,
-// in cents.
+// to fall to about a third (null holds steady), `ring` how long it takes after its
+// end to fall to about 5 percent; `off` is how far out of tune it is, in cents.
 type Recipe = {
   tones: Tone[];
   attack: number;
@@ -96,6 +96,18 @@ const RECIPES: Record<string, Recipe> = {
   },
 };
 
+// The keyboard's sound named `name`; the piano for one it does not have.
+function recipeOf(name: string): Recipe {
+  return RECIPES[name] ?? PIANO;
+}
+
+// How long a note on `recipe` sounds after its end: five of its release's time
+// constants (a third of its ring), by when it is under 1 percent, so it ends with
+// no click.
+function tail(recipe: Recipe): number {
+  return (recipe.ring / 3) * 5;
+}
+
 // The tune playing, if any, and how to stop it.
 let stopPlaying: (() => void) | null = null;
 // Each tune's notes, saved by number: they never change.
@@ -146,20 +158,20 @@ export async function playTune(number: number, ended: () => void) {
   out.connect(earOut());
   const start = ear.currentTime + LEAD;
   const notes = [...tune.notes].sort((a, b) => a.at - b.at);
-  const longest = Math.max(
-    ...Object.values(RECIPES).map((recipe) => recipe.ring),
-  );
+  const melody = recipeOf(tune.sound);
+  const under = recipeOf(tune.underSound);
+  // Over once its own sounds have rung out.
+  const over = start + tune.seconds + Math.max(tail(melody), tail(under));
   let next = 0;
   const schedule = () => {
     const until = ear.currentTime - start + AHEAD;
     let note = notes[next];
     while (note !== undefined && note.at < until) {
-      const recipe = RECIPES[note.under ? tune.underSound : tune.sound];
-      sound(ear, out, recipe ?? PIANO, note, start);
+      sound(ear, out, note.under ? under : melody, note, start);
       next += 1;
       note = notes[next];
     }
-    if (ear.currentTime > start + tune.seconds + longest) {
+    if (ear.currentTime > over) {
       finish();
     }
   };
@@ -197,12 +209,14 @@ function sound(
 ) {
   const at = start + note.at;
   const end = at + note.seconds;
+  // A note shorter than the sound's attack is at its loudest as it ends.
+  const peak = Math.min(at + recipe.attack, end);
   const level = (note.under ? UNDER_LEVEL : 1) / note.pitches.length;
   const loudness = ear.createGain();
   loudness.gain.setValueAtTime(0, at);
-  loudness.gain.linearRampToValueAtTime(level, at + recipe.attack);
+  loudness.gain.linearRampToValueAtTime(level, peak);
   if (recipe.fade !== null) {
-    loudness.gain.setTargetAtTime(0, at + recipe.attack, recipe.fade);
+    loudness.gain.setTargetAtTime(0, peak, recipe.fade);
   }
   loudness.gain.setTargetAtTime(0, end, recipe.ring / 3);
   loudness.connect(out);
@@ -218,7 +232,7 @@ function sound(
       share.gain.value = tone.level / total;
       oscillator.connect(share).connect(loudness);
       oscillator.start(at);
-      oscillator.stop(end + recipe.ring);
+      oscillator.stop(end + tail(recipe));
     }
   }
 }

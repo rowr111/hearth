@@ -1,11 +1,6 @@
-"""Only one hearth runs on a data folder at a time. While it runs, it holds a lock on
-a file there (see DataPaths.run_lock), which the system lets only one process hold,
-and which it lets go of by itself when that process stops, however it stops. A
-second hearth started on the same data folder is refused it, and stops before it
-touches anything.
-
-The local page's port is no guard against a second one: on Windows, a second page
-server opens the same port as the first.
+"""Only one hearth runs on a data folder at a time: it holds an OS file lock there,
+which a second hearth is refused and the system lets go of however the first stops.
+The page's port is no guard, as on Windows a second server opens the same port.
 """
 
 import os
@@ -43,8 +38,7 @@ class RunLockError(HearthError):
 
 @contextmanager
 def hold_run_lock(path: Path) -> Iterator[None]:
-    """Hold the lock at `path` while the block runs, made there first if it is not
-    there yet. Raises RunLockError if another holds it."""
+    """Hold the lock at `path` while the block runs; RunLockError if it is held."""
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         try:

@@ -1,23 +1,9 @@
-"""Making up tunes at the workshop's keyboard: what a tune is, how it is read, checked,
-mended and described, so the resident, who cannot hear, can take in what it played.
+"""Tunes: plain text, a line at a time, played in the browser and never run. The
+format, as the composer is told it, is in thinking/crafts/composing.py.
 
-A tune is plain text, a line at a time:
-
-    sound bell
-    under sound piano
-    tempo 92
-    # the first phrase, rising
-    melody E5:1 G5:1 A5:2 rest:1 G5:1 E5:2
-    melody C5:2 D5:1 E5:1 C5:4
-    under [C3 G3]:4 [A2 E3]:4 [F2 C3]:4 [G2 D3]:4
-
-Sounds are from SOUNDS, the tempo in beats a minute; `melody` lines play in order, and
-`under` lines under them from the start. A note is a pitch (C4 is middle C), `rest`,
-or a chord in brackets, then a colon and its beats (1, 1/2, 1.5); a # line is a remark.
-
-read_tune keeps every line it can within the limits below, and says why not of the
-rest. What is kept is written back one way (Tune.text), played from that alone in the
-browser, never run; the resident takes it in as notes and a description.
+Reading keeps every line it can, within the limits below, and says why it left out
+the rest. The resident, who cannot hear, takes a tune in as its notes and a
+description.
 """
 
 import re
@@ -83,8 +69,7 @@ class TuneError(ValueError):
 
 
 def midi(pitch: str) -> int:
-    """A pitch's number, by MIDI's count of semitones (C4, the middle C, is 60).
-    Raises TuneError for one that is not a pitch."""
+    """A pitch's MIDI number (C4, middle C, is 60); raises TuneError if not a pitch."""
     match = _PITCH.fullmatch(pitch)
     if match is None:
         raise TuneError(f"{pitch} is not a pitch (a letter, # or b, and an octave)")
@@ -95,8 +80,7 @@ def midi(pitch: str) -> int:
 
 @dataclass(frozen=True, slots=True)
 class Note:
-    """A note, a chord or a rest: its pitches (none, for a rest), each as it was
-    written ("C#4"), and how many beats it lasts."""
+    """A note, a chord or a rest (no pitches), its pitches as written ("C#4")."""
 
     pitches: tuple[str, ...]
     beats: Fraction
@@ -137,8 +121,8 @@ class Phrase:
 
 @dataclass(frozen=True, slots=True)
 class Tune:
-    """A tune: its sound, its under part's if that is another, its tempo, and its
-    lines in order, each a phrase or a remark to itself (a str, its # included)."""
+    """A tune. Its `under_sound` is None to use the melody's sound; its remarks to
+    itself are str, # included."""
 
     sound: Sound
     under_sound: Sound | None
@@ -168,9 +152,7 @@ class Tune:
         return "\n".join(lines)
 
     def describe(self) -> list[str]:
-        """The tune as the resident, who cannot hear, takes it in: a few plain lines on
-        its length and pace, sounds, range, repeated phrases and shapes, steps, long
-        notes."""
+        """A few plain lines on the tune, for the resident, who cannot hear."""
         melody = self.melody
         return [
             _how_long(self),
@@ -191,9 +173,7 @@ class Tune:
 
 @dataclass(frozen=True, slots=True)
 class Timed:
-    """A note or a chord of a tune as it is played: when it starts and how long it
-    lasts, in seconds from the tune's start, its pitches as MIDI numbers (see midi),
-    and whether it is in the under part."""
+    """A note or chord as played: its times in seconds, its pitches as MIDI numbers."""
 
     at: float
     seconds: float
@@ -211,8 +191,7 @@ class _Settings:
 
 
 def read_tune(text: str) -> tuple[Tune, list[Unread]]:
-    """A tune from its text, and each line of it that could not be read, and why.
-    Raises TuneError if it has no melody that could be read."""
+    """The tune and its unread lines; raises TuneError if no melody can be read."""
     settings, numbered, unread = _read_lines(text)
     tempo = settings.tempo or DEFAULT_TEMPO
     lines, over = _within_limits(numbered, tempo)
@@ -232,9 +211,8 @@ def read_tune(text: str) -> tuple[Tune, list[Unread]]:
 def revised(
     tune: Tune, changes: Mapping[int, str], add: str
 ) -> tuple[Tune, list[Unread]]:
-    """`tune` mended: each line numbered in `changes` (from 1) becomes what it says, or
-    goes if empty, and `add`'s lines play after; with each line not taken (left as it
-    was) and why, by number. Raises TuneError if no melody would be left."""
+    """`tune` with the lines numbered in `changes` (from 1) changed or, if empty, taken
+    out, and `add` after; a change that fails leaves its line and comes back unread."""
     unread: list[Unread] = []
     kept: list[tuple[int, Phrase | str]] = []
     for number, line in enumerate(tune.lines, start=1):
@@ -283,8 +261,7 @@ def revised(
 
 
 def timed(tune: Tune) -> list[Timed]:
-    """Each note and chord of `tune` as it is played: the melody's, then the under
-    part's, each part from the start. Rests are left out, as nothing sounds."""
+    """Each sounded note and chord as played: the melody's, then the under part's."""
     played = []
     for part in (tune.melody, tune.under):
         beat = Fraction(0)
@@ -306,8 +283,7 @@ def timed(tune: Tune) -> list[Timed]:
 def _read_lines(
     text: str,
 ) -> tuple[_Settings, list[tuple[int, Phrase | str]], list[Unread]]:
-    """What `text` says of the sounds and tempo, its lines that could be read, each
-    by its number, and each that could not, and why."""
+    """Its sounds and tempo, its lines by number, and those that could not be read."""
     settings = _Settings()
     lines: list[tuple[int, Phrase | str]] = []
     unread: list[Unread] = []
@@ -325,9 +301,8 @@ def _read_lines(
 
 
 def _read_line(line: str) -> Phrase | str | _Settings:
-    """One line: a phrase, a remark to itself (its # and all, cut to
-    MOST_REMARK_CHARS), or a sound or a tempo. Raises TuneError, with why, if it
-    cannot be read."""
+    """A phrase, a remark (cut to MOST_REMARK_CHARS), or a sound or a tempo. Raises
+    TuneError, with why, if it cannot be read."""
     if line.startswith("#"):
         return line[:MOST_REMARK_CHARS]
     words = line.split()
@@ -379,8 +354,7 @@ def _tempo(words: Sequence[str]) -> int:
 
 
 def _note(word: str) -> Note:
-    """A note, a chord or a rest, and its length, as written ("E5:1"). Raises
-    TuneError, with why, if it cannot be read."""
+    """A note, chord or rest as written ("E5:1"); raises TuneError if unreadable."""
     sounded, colon, length = word.rpartition(":")
     if not colon:
         raise TuneError(f"{word} needs its length in beats, after a colon")
@@ -421,9 +395,8 @@ def _beats_of(length: str) -> Fraction:
 def _within_limits(
     numbered: Sequence[tuple[int, Phrase | str]], tempo: int
 ) -> tuple[list[Phrase | str], list[Unread]]:
-    """The lines kept within the limits, in order, and each that was not, and why,
-    by the number `numbered` gives it: the melody and the remarks first, then the
-    under part, as long as the melody kept."""
+    """The lines within the limits, in order, and those over them, by number. The
+    melody and remarks come first, then the under part, no longer than the melody."""
     keep: dict[int, Phrase | str] = {}
     unread: list[Unread] = []
     notes = phrases = remarks = 0
@@ -464,8 +437,7 @@ def _within_limits(
 
 
 def _over(phrase: Phrase, notes: int, phrases: int) -> str | None:
-    """Why `phrase` cannot be kept after `notes` notes and `phrases` phrases, if it
-    cannot."""
+    """Why `phrase` would go over the limits after `notes` and `phrases`, if so."""
     if phrases >= MOST_PHRASES:
         return f"over {MOST_PHRASES} phrases"
     if notes + len(phrase.notes) > MOST_NOTES:
@@ -591,8 +563,7 @@ def _shape(phrase: Phrase) -> str:
 
 
 def _moves(melody: Sequence[Phrase]) -> str:
-    """How its melody moves from note to note: steps, small skips, leaps (and the
-    biggest of them) and notes repeated, within each phrase."""
+    """How its melody moves note to note within each phrase, and its biggest leap."""
     steps = skips = leaps = repeats = 0
     biggest: tuple[int, str, str] | None = None
     for line in melody:
@@ -627,8 +598,7 @@ def _moves(melody: Sequence[Phrase]) -> str:
 
 
 def _longest(melody: Sequence[Phrase]) -> str:
-    """Its melody's longest note, how many there are that long, and where the first
-    is; and how much of it is rests."""
+    """Its melody's longest notes, where the first is, and how much of it is rests."""
     sounded = [
         (number, note)
         for number, line in enumerate(melody, start=1)

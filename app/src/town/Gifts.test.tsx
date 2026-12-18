@@ -1,7 +1,16 @@
 import { fireEvent, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { ANSWER_WAIT_MS, LATER_EVERY_MS } from "../asking/fetching";
 import type { GiftForm } from "../data/town";
-import { fakeHearth, inApp, sent } from "../testing/testing";
+import {
+  fakeHearth,
+  inApp,
+  type Posted,
+  STILL_QUEUED,
+  sent,
+  WAITING,
+  wait,
+} from "../testing/testing";
 import { giftForm } from "../testing/town";
 import { LeaveGift } from "./Gifts";
 
@@ -76,6 +85,29 @@ it("leaves the gift chosen, anonymously if asked, and says so in the form's plac
     "Leave a gift for Juniper",
     "Close",
   ]);
+});
+
+it("says a gift waiting for hearth is left, and what hearth says once it answers", async () => {
+  let answer: Posted | undefined;
+  fakeHearth(
+    () => undefined,
+    STILL_QUEUED,
+    () => answer,
+  );
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  opened();
+  fireEvent.click(screen.getByLabelText("a brass bell"));
+  fireEvent.click(screen.getByText("Leave it in the hollow"));
+  await wait(ANSWER_WAIT_MS + 1000);
+  expect(screen.getByText(WAITING).className).toBe("sent");
+  expect(document.querySelector("form")).toBeNull();
+  answer = { status: 200, body: { said: LEFT } };
+  await wait(LATER_EVERY_MS);
+  expect(screen.getByText(LEFT)).toBeTruthy();
+  expect(screen.queryByText(WAITING)).toBeNull();
 });
 
 it("opens at the form each time, not at what was said before", async () => {

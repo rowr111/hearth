@@ -1,9 +1,6 @@
-"""Needs and mood, worked out by plain code with no model call.
-
-Each need is a level from 0 (satisfied) to 1 (desperate). Needs rise with time; an
-activity eases those it satisfies over its length, and may cost others, as a long walk
-tires. Only sleep rests fully, and the night pulls toward sleep. The mind never sees
-the numbers, only plain feelings ("quite curious, a little tired").
+"""Needs and mood, by plain code with no model call: each need from 0 (satisfied) to 1
+(desperate), rising with time and eased by activities. The mind never sees the
+numbers, only plain feelings ("quite curious, a little tired").
 """
 
 import math
@@ -19,17 +16,18 @@ from hearth.words import join
 
 @dataclass(frozen=True, slots=True)
 class NeedRule:
-    """How one need behaves: the level it `starts_at`, how much it `rises` per hour of
-    world time, and how it `feels` when strong ("tired"). Some level off, rising ever
-    more slowly toward `settles_at`; some ease only down to an `awake_floor` while
-    awake, as only sleep rests fully; and some rise `night_rise` faster per hour awake
-    at night, when resting does not ease them."""
+    """How one need behaves."""
 
     starts_at: float
+    # How much it rises per hour of world time.
     rises: float
+    # How it feels when strong ("tired").
     feels: str
+    # Where it levels off, rising ever more slowly toward it.
     settles_at: float | None = None
+    # How low it eases while awake, as only sleep rests fully.
     awake_floor: float | None = None
+    # How much faster it rises per hour awake at night, when resting does not ease it.
     night_rise: float = 0.0
 
 
@@ -97,9 +95,8 @@ class Needs:
         extra: Mapping[str, float] | None = None,
         night: bool = False,
     ) -> None:
-        """Move the needs along to `until`, with `activity` under way and `night` the
-        same the whole time (the caller splits time where either changes); `extra` is
-        how much faster some needs rise per hour. An earlier `until` does nothing."""
+        """Advance to `until`; `activity` and `night` must hold throughout (the caller
+        splits time), and `extra` adds to some needs' rise per hour."""
         if until <= self.updated_at:
             return
         hours = (until - self.updated_at).total_seconds() / 3600
@@ -126,18 +123,14 @@ class Needs:
         self.updated_at = until
 
     def nudge(self, changes: Mapping[str, float]) -> None:
-        """Raise (or, given less than 0, ease) some needs at once, as being woken in
-        the night does."""
+        """Change some needs at once, as being woken in the night does."""
         for need, change in changes.items():
             self.levels[need] = _clamp(self.levels[need] + change)
 
     def finished(self, activity: Activity) -> None:
         """Note that an activity was finished, for boredom."""
         repeats = self.recent.count(activity.label)
-        if repeats:
-            change = REPEAT_RISE * repeats
-        else:
-            change = -NEW_RELIEF
+        change = REPEAT_RISE * repeats if repeats else -NEW_RELIEF
         self.levels["novelty"] = _clamp(self.levels["novelty"] + change)
         self.recent = [*self.recent, activity.label][-REPEAT_WINDOW:]
 
@@ -153,7 +146,7 @@ class Needs:
         return sorted(NEEDS, key=lambda need: self.levels[need], reverse=True)
 
     def describe(self) -> str:
-        """How Juniper feels, in plain words, for the observation."""
+        """How the resident feels, in plain words, for the observation."""
         felt = []
         for need in self.strongest():
             strength = _first_at_or_above(self.levels[need], STRENGTHS)
@@ -171,9 +164,8 @@ def _first_at_or_above(
 
 
 def _rise(level: float, rate: float, hours: float, settles_at: float | None) -> float:
-    """How much a need rises in `hours` at `rate` an hour: steadily, or with
-    `settles_at` ever more slowly toward that level (exactly, so a long stretch comes
-    out as many short ones do), and not at all from above it."""
+    """How much a need rises in `hours`: steadily, or toward `settles_at` ever more
+    slowly, exactly so a long stretch matches many short ones, and not from above it."""
     if settles_at is None:
         return rate * hours
     if level >= settles_at:

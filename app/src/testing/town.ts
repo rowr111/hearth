@@ -5,21 +5,67 @@ import { vi } from "vitest";
 import type { GiftForm, TownWords } from "../data/town";
 import type { TownMap, TownState } from "../town/canvas/types";
 
-// A canvas's pen (its 2D context) that draws nothing: whatever is asked of it, or of
-// anything it gives, does nothing and gives the same again.
-const NOTHING: unknown = new Proxy(() => {}, {
-  get: (_, name) =>
-    typeof name === "symbol" || name === "then" ? undefined : NOTHING,
-  set: () => true,
-  apply: () => NOTHING,
-});
+// Each call made of a pen, by the method's name, with what it was given.
+export type PenCalls = [string, unknown[]][];
 
-// Until the test ends, canvases give that pen, and pixels can be made (the browser's
-// ImageData, which jsdom lacks): the town is drawn as on a page, though nothing
-// shows, so a click finds what was drawn where it lands.
-export function drawableTown() {
+// A canvas's pen (its 2D context) that draws nothing: whatever is asked of it, or of
+// anything it gives, does nothing and gives the same again, each call noted in
+// `calls`.
+function nothingPen(calls: PenCalls, name = ""): unknown {
+  return new Proxy(() => {}, {
+    get: (_, key) =>
+      typeof key === "symbol" || key === "then"
+        ? undefined
+        : nothingPen(calls, key),
+    set: () => true,
+    apply: (_, __, given: unknown[]) => {
+      calls.push([name, given]);
+      return nothingPen(calls, name);
+    },
+  });
+}
+
+// Each ResizeObserver made while the town is drawable.
+const observers = new Set<FakeResizeObserver>();
+
+// A ResizeObserver, which jsdom lacks: it is told of a change of size only by
+// resized.
+class FakeResizeObserver {
+  readonly watched = new Set<Element>();
+  constructor(readonly told: ResizeObserverCallback) {
+    observers.add(this);
+  }
+  observe(target: Element) {
+    this.watched.add(target);
+  }
+  unobserve(target: Element) {
+    this.watched.delete(target);
+  }
+  disconnect() {
+    this.watched.clear();
+  }
+}
+
+// Tell each ResizeObserver watching `target` that it changed size.
+export function resized(target: Element) {
+  for (const observer of observers) {
+    if (observer.watched.has(target)) {
+      const entry = { target } as ResizeObserverEntry;
+      observer.told([entry], observer as unknown as ResizeObserver);
+    }
+  }
+}
+
+// Until the test ends, canvases give that pen, pixels can be made (the browser's
+// ImageData, which jsdom lacks), and a change of size can be watched for: the town
+// is drawn as on a page, though nothing shows, so a click finds what was drawn
+// where it lands. Gives the calls made of every canvas's pen.
+export function drawableTown(): PenCalls {
+  const calls: PenCalls = [];
+  observers.clear();
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
-    NOTHING as RenderingContext,
+    nothingPen(calls) as RenderingContext,
   );
   vi.stubGlobal(
     "ImageData",
@@ -34,6 +80,7 @@ export function drawableTown() {
       }
     },
   );
+  return calls;
 }
 
 // What the town's own parts say, as hearth sends them with the Town page.

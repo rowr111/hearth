@@ -2,9 +2,7 @@
 // overcast, a storm's lightning), drawn as blocky marks in step with the town's
 // pixels.
 
-import type { Weather } from "./types";
-
-type Pen = CanvasRenderingContext2D;
+import type { Pen, Weather } from "./types";
 
 // The weather's marks: how many drops fall at once, and how far rain slants for each
 // of the wind's strengths.
@@ -13,9 +11,13 @@ const SLANT: Record<string, number> = { strong: 0.5, breeze: 0.25 };
 const RAIN_COLOR = "rgba(143, 179, 184, 0.85)";
 const SNOW_COLOR = "#efe6d2";
 const FLAKES = 90;
-// A storm's lightning flashes for this long, this often.
-const FLASH_MS = 150;
+// The weather moves on in steps this long, as blocky in time as it is in space.
+export const WEATHER_STEP_MS = 100;
+// A storm's lightning, this often: a flash so many weather steps long, then a
+// fainter flicker one step long, at the step given.
 const FLASH_EVERY_MS = 12000;
+const FLASH = { steps: 2, alpha: 0.45 };
+const FLICKER = { step: 3, alpha: 0.25 };
 
 // A steady random-looking number from 0 to 1 for `n`, so each drop and flake keeps
 // its own place from frame to frame.
@@ -197,10 +199,15 @@ export function drawFlash(
   if (weather?.kind !== "storm") {
     return;
   }
-  const since = time % FLASH_EVERY_MS;
-  const flicker = since > 300 && since < 300 + FLASH_MS / 2;
-  if (since < FLASH_MS || flicker) {
-    pen.fillStyle = "rgba(255, 255, 255, 0.45)";
+  const step = Math.floor((time % FLASH_EVERY_MS) / WEATHER_STEP_MS);
+  const alpha =
+    step < FLASH.steps
+      ? FLASH.alpha
+      : step === FLICKER.step
+        ? FLICKER.alpha
+        : 0;
+  if (alpha > 0) {
+    pen.fillStyle = `rgba(255, 255, 255, ${alpha})`;
     pen.fillRect(0, 0, width, height);
   }
 }

@@ -1,17 +1,6 @@
-"""The town seen from above: which tile is where, the bigger things standing on it, and
-the spot where the resident stands at each place.
-
-The map (content/map.toml) is checked against the art and the town when hearth
-starts: every character a known tile, every object drawn and inside the map with no
-walkable tile under it, every spot walkable, and above all a walkable route between
-every two places the town joins by a path, so the map never strands the resident.
-A tile may have variants, picked by where the cell is; a ground that runs on, as the
-path does, may name a set of edges, drawn where it meets other ground so it joins up.
-
-The rooms (content/rooms.toml) are checked the same way: each indoor place has one,
-with a spot for each activity, one by the door and one in the middle, but for those
-done in its bed or a seat; some activities animate an object (see Animated). The map
-may also give an activity a spot of its own, and any activity a pose from the art.
+"""The town seen from above, and each indoor room: its tiles, the things standing on
+them, and where the resident stands. The map and rooms are checked against the art
+and the town when hearth starts, so the map never strands the resident.
 """
 
 import json
@@ -54,10 +43,8 @@ CARDS = (
     "crate",
     "hollow",
 )
-# The sides of a cell, by the step to the neighbor on that side, and its corners, each
-# between two sides. A set of edges is drawn as a piece for each side ("<set> edge
-# north"), each outer corner ("<set> corner north east") and each inner corner
-# ("<set> inner corner north east").
+# The sides of a cell, by the step to the neighbor on that side, and its corners,
+# each between two sides.
 SIDES = {"north": (0, -1), "east": (1, 0), "south": (0, 1), "west": (-1, 0)}
 CORNERS = (("north", "east"), ("south", "east"), ("south", "west"), ("north", "west"))
 
@@ -65,8 +52,7 @@ type Tile = tuple[int, int]
 
 
 def edge_pieces(edges: str) -> tuple[str, ...]:
-    """The tiles a set of edges is drawn with: a side, an outer corner and an inner
-    corner for each way."""
+    """The tiles a set of edges is drawn with."""
     return (
         *(f"{edges} edge {side}" for side in SIDES),
         *(f"{edges} corner {a} {b}" for a, b in CORNERS),
@@ -75,8 +61,7 @@ def edge_pieces(edges: str) -> tuple[str, ...]:
 
 
 def pick(x: int, y: int, count: int) -> int:
-    """Which of `count` variants the cell at (x, y) gets: scattered with no pattern
-    to see, but always the same for the same cell."""
+    """Which of `count` variants a cell gets: scattered, but the same every time."""
     mixed = (x * 374761393 + y * 668265263) & 0xFFFFFFFF
     mixed = ((mixed ^ (mixed >> 13)) * 1274126177) & 0xFFFFFFFF
     return (mixed ^ (mixed >> 16)) % count
@@ -84,10 +69,8 @@ def pick(x: int, y: int, count: int) -> int:
 
 @dataclass(frozen=True, slots=True)
 class Ground:
-    """How a map character's cells are drawn: each as one of `tiles` (the legend's
-    tile, then its variants), and, if it names a set of `edges`, that set's pieces
-    over it wherever it meets a ground not of the same set, each piece one of its
-    own variants in `pieces` ("<piece>", "<piece> 2", ...)."""
+    """How a map character's cells are drawn: one of `tiles` (its tile, then variants),
+    and its set of `edges` where it meets other ground, each piece from `pieces`."""
 
     tiles: tuple[str, ...]
     edges: str | None = None
@@ -105,9 +88,8 @@ class MapError(HearthError):
 
 @dataclass(frozen=True, slots=True)
 class Placed:
-    """An object standing on the map, by its top-left tile. A building may say which
-    `place` it is, and `lit_by` which chore lights its window, and an object which
-    `card` it shows when clicked (see map.toml)."""
+    """An object on the map, by its top-left tile; `lit_by` is the chore that lights its
+    window, `card` the card it shows when clicked."""
 
     name: str
     x: int
@@ -117,8 +99,7 @@ class Placed:
     card: str | None = None
 
     def as_data(self) -> dict[str, object]:
-        """The object as the Town page gets it: where it stands, and which place it
-        is, what lights it and which card it shows, if it says."""
+        """The object as the Town page gets it, leaving out what it does not say."""
         data: dict[str, object] = {"name": self.name, "x": self.x, "y": self.y}
         if self.place is not None:
             data["place"] = self.place
@@ -131,13 +112,9 @@ class Placed:
 
 @dataclass(frozen=True, slots=True)
 class Animated:
-    """A piece of a room's furniture shown in frames that take turns while some of
-    the place's activities (`activities`) are under way: a seat the resident does
-    them in, as it reads in the den's beanbag, its frames with the resident in it
-    ("beanbag reading 1", "beanbag reading 2" and so on, in the look); or an object
-    that comes to life as it does them, as the gallery's jukebox lights up while it
-    listens to a tune ("jukebox playing 1" and on, in the objects). The object, and
-    its frames."""
+    """Furniture shown in frames while some of its place's `activities` are under way:
+    a seat it does them in ("beanbag reading 1", in the look), or an object that comes
+    to life ("jukebox playing 1", in the objects)."""
 
     object: str
     activities: tuple[str, ...]
@@ -153,33 +130,31 @@ class Animated:
 
 @dataclass(frozen=True, slots=True)
 class TownMap:
-    """`rows` are the map, one character per tile; `legend` names the tile each
-    character is, and `walkable` holds the characters that can be walked on. `spots`
-    are where the resident stands at each place, by the place's key, and `routes`
-    the walk along each path between two places, by "from>to". `rooms` are the
-    indoor places' rooms, by the place's key, each a map of its own whose spots are
-    by activity (see parse_rooms), `in_bed` a room's activities done in its bed,
-    and `bed` the object that is, `seats` the furniture it does others in, and
-    `animated` the objects that come to life as it does some.
-    `activity_spots` are where it is while doing an
-    outdoor activity, and
-    `poses` how it looks doing an activity, indoors or out, each by the activity's
-    label (see map.toml). `ground` says how each character's cells are drawn, its
-    variants and edges; a character it does not name is just its legend's tile."""
+    """The town's map, or one indoor room's."""
 
+    # One character per tile.
     rows: tuple[str, ...]
     legend: Mapping[str, str]
     walkable: frozenset[str]
     objects: tuple[Placed, ...]
+    # Where the resident stands at each place, by the place's key.
     spots: Mapping[str, Tile]
+    # The walk along each path between two places, by "from>to".
     routes: Mapping[str, tuple[Tile, ...]] = field(default_factory=dict)
+    # The indoor places' rooms, by key, each a map whose spots are by activity.
     rooms: Mapping[str, TownMap] = field(default_factory=dict)
+    # A room's activities done in its bed, and which object the bed is.
     in_bed: tuple[str, ...] = ()
     bed: str = BED
+    # The furniture it does its other activities in.
     seats: tuple[Animated, ...] = ()
+    # The objects that come to life as it does some activities.
     animated: tuple[Animated, ...] = ()
+    # Where it is during an outdoor activity, by the activity's label.
     activity_spots: Mapping[str, Tile] = field(default_factory=dict)
+    # How it looks doing an activity, indoors or out, by the activity's label.
     poses: Mapping[str, str] = field(default_factory=dict)
+    # How each character's cells are drawn; one not named is just its legend's tile.
     ground: Mapping[str, Ground] = field(default_factory=dict)
 
     @property
@@ -199,8 +174,7 @@ class TownMap:
         )
 
     def route(self, start: Tile, end: Tile) -> list[Tile] | None:
-        """The shortest walk from one tile to another over walkable tiles, both ends
-        included, or None if there is none."""
+        """The shortest walk over walkable tiles, both ends included, or None."""
         came_from: dict[Tile, Tile | None] = {start: None}
         waiting = deque([start])
         while waiting:
@@ -218,8 +192,7 @@ class TownMap:
         return None
 
     def cells(self) -> tuple[tuple[tuple[str, ...], ...], ...]:
-        """The tiles drawn in each cell, row by row, in the order they are drawn: its
-        ground, then any pieces of its edges."""
+        """The tiles drawn in each cell, row by row, in drawing order."""
         return tuple(
             tuple(self._cell(x, y) for x in range(self.width))
             for y in range(self.height)
@@ -282,8 +255,7 @@ class TownMap:
 def load_map(
     art: Art, town: Town, path: Path = MAP_FILE, rooms_path: Path = ROOMS_FILE
 ) -> TownMap:
-    """The map in `path`, with the rooms in `rooms_path`, checked against the art
-    and the town."""
+    """The map and its rooms, checked against the art and the town."""
     town_map = parse_map(read_toml(path, MapError, "the map"), art, town)
     rooms = parse_rooms(read_toml(rooms_path, MapError, "the rooms"), art, town)
     return replace(town_map, rooms=rooms)
@@ -327,13 +299,8 @@ def parse_map(data: Mapping[str, object], art: Art, town: Town) -> TownMap:
 
 
 def parse_rooms(data: Mapping[str, object], art: Art, town: Town) -> dict[str, TownMap]:
-    """Each indoor place's room, by the place's key, from the rooms' parsed TOML:
-    one [legend] for them all, then each room's rows, objects and spots, read and
-    checked as the town map's are, and the activities done in its bed, if any (see
-    _in_bed), and in its seats, if any (see _animated), which need no spot, and what
-    its bed is ("bed" unless it says); and its objects animated by some activities,
-    if any (see _animated), which still need their spot or seat. Its spots are by
-    activity (see _room_spots)."""
+    """Each indoor place's room by key, checked as the map is, one [legend] for all.
+    Activities in its bed or a seat need no spot; animated objects still do."""
     legend, walkable, ground = _legend(data.get("legend"), art)
     raw = data.get("rooms")
     if not isinstance(raw, dict):
@@ -394,12 +361,9 @@ def _animated(
     table: str = "seats",
     what: str = "seat",
 ) -> tuple[Animated, ...]:
-    """A room's seats, or its objects animated (see Animated), each a [[`table`]]
-    table: the `object` in the room, what it is `doing` there, as its frames are
-    named ("reading"), and the place's `activities` it does there (of `labels`,
-    none in another of `table`'s, and for a seat none in its bed); with its frames,
-    "<object> <doing> 1" and on, at least one, drawn in the art. `what` is one of
-    them, as an error names it ("seat")."""
+    """A room's seats, or its animated objects (`table`), each an object, what it is
+    `doing` there as its frames are named, and activities of `labels` done nowhere else;
+    `what` names it in errors."""
     if value is None:
         return ()
     if not isinstance(value, list) or not all(isinstance(v, dict) for v in value):
@@ -448,8 +412,7 @@ def _in_bed(
     art: Art,
     bed: str = BED,
 ) -> tuple[str, ...]:
-    """The activities done in a room's bed: each one of the place's (`labels`), with
-    its bed (`bed`) in the room to do them in, and its picture in use in the art."""
+    """The activities done in a room's `bed`, which must be there and drawn in use."""
     if value is None:
         return ()
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
@@ -465,9 +428,8 @@ def _in_bed(
 
 
 def _room_spots(value: object, labels: set[str], room: TownMap) -> dict[str, Tile]:
-    """Where the resident stands in a room: by the door, in the middle, and for each
-    of the place's activities (`labels`), each on a walkable tile, so never under
-    the furniture."""
+    """Where it stands in a room: by the door, in the middle, and for each of `labels`,
+    each walkable, so never under the furniture."""
     if not isinstance(value, dict):
         raise MapError("the room needs [spots], where it stands for each activity.")
     same_keys(
@@ -512,9 +474,7 @@ def _legend(
 
 
 def _ground(char: str, tile: str, entry: Mapping[str, object], art: Art) -> Ground:
-    """How the cells of a legend's character are drawn: its tile and any variants,
-    each drawn in the art, and any set of edges, every piece of it drawn too, with
-    whatever variants of each piece the art has."""
+    """How a legend character's cells are drawn; every tile named must be in the art."""
     variants = entry.get("variants", [])
     if not isinstance(variants, list) or not all(
         isinstance(name, str) for name in variants
@@ -657,8 +617,7 @@ def _activity_spots(value: object, town: Town, town_map: TownMap) -> dict[str, T
 
 
 def _poses(value: object, town: Town, art: Art) -> dict[str, str]:
-    """How it looks doing an activity that has a pose: a pose whose first frame,
-    "resident <pose> 1", is in the art."""
+    """Poses by activity, each with its first frame ("resident <pose> 1") in the art."""
     if value is None:
         return {}
     if not isinstance(value, dict) or not all(
