@@ -1,6 +1,5 @@
-// The letters, as the note page and Letters show them: conversations, latest first,
-// with the ones before by year and month; the form to write back in each; the form
-// to leave a note; and those forms, each told what hearth said to it.
+// The letters on the note page and Letters: conversations, latest first, earlier
+// ones by year and month, and the forms to write back and to leave a note.
 
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -133,8 +132,7 @@ function ConversationItems({
 }
 
 // The conversations before a list's latest, by year and month; a month's link
-// opens or closes its conversations, keeping the rest of the address and the place
-// on the page.
+// opens or closes it, keeping the rest of the address and the place on the page.
 function Earlier({
   earlier,
   hide,
@@ -283,7 +281,7 @@ function WriteBackForm({
 
   return (
     <>
-      {outcome && <FormOutcome outcome={outcome} />}
+      <FormOutcome outcome={outcome} />
       {write.again !== null ? (
         <p className="status">{write.again}</p>
       ) : (
@@ -332,9 +330,8 @@ function checkedYet(outcome: Outcome, conversations: Conversation[]): Outcome {
   return sent && !sent.waiting ? { said } : outcome;
 }
 
-// The form to leave a note: whom it is from, the pin it answers (at first the one
-// the address names), and the note. Once left, the box empties but the sender
-// stays; refused, it keeps what was written.
+// The form to leave a note: from whom, the pin it answers, and the note. Once left,
+// the box empties but the sender stays; refused, it keeps what was written.
 export function Write({
   write,
   asked,
@@ -384,7 +381,7 @@ export function Write({
     <section className="write">
       <h2>{write.heading}</h2>
       <p className="status">{write.again ?? write.status}</p>
-      {outcome && <FormOutcome outcome={outcome} />}
+      <FormOutcome outcome={outcome} />
       {write.again === null && (
         <form onSubmit={leave}>
           {write.from && (

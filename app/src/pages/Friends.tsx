@@ -1,10 +1,8 @@
-// The Friends page, the owner's alone, in up to three columns: the question
-// whether to revoke an invite ("?revoke="); everyone with an invite, with a search
-// by name ("?q=moss"); and the friends whose invites are revoked. At the front
-// door, the first column also has the cards to invite someone and to pair this
-// device.
+// The Friends page, the owner's alone: the question whether to revoke an invite,
+// everyone with an invite (searchable), and those revoked; at the front door, the
+// cards to invite someone and to pair this device.
 
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import {
   FRIENDS_DATA,
@@ -202,7 +200,7 @@ function Everyone({
     <section className="friends">
       <h2>{friends.heading}</h2>
       <p className="status">{friends.about}</p>
-      {outcome && <FormOutcome outcome={outcome} />}
+      <FormOutcome outcome={outcome} />
       <search>
         <form className="search" onSubmit={searched}>
           <input
@@ -282,7 +280,7 @@ function Invite({
     <section className="invite">
       <h2>{invite.heading}</h2>
       <p className="status">{invite.about}</p>
-      {outcome && <Made outcome={outcome} invite={invite} />}
+      <Made outcome={outcome} invite={invite} />
       <form className="search" onSubmit={made}>
         <input
           value={username}
@@ -337,10 +335,9 @@ function ThisDevice({
     <section className="device">
       <h2>{device.heading}</h2>
       <p className="status">{device.about}</p>
-      {outcome ? (
-        <FormOutcome outcome={outcome} />
-      ) : (
-        kept !== undefined && <p>{known ?? device.unpaired}</p>
+      <FormOutcome outcome={outcome} />
+      {outcome === null && kept !== undefined && (
+        <p>{known ?? device.unpaired}</p>
       )}
       {kept !== undefined && known === undefined && open && (
         <form className="search" onSubmit={paired}>
@@ -363,10 +360,8 @@ function ThisDevice({
   );
 }
 
-// Pairing this device: its id as paired (null if none, undefined until known),
-// what hearth said to the pairing, and `pair`, which pairs it with a code, giving
-// whether it was sent. One still queued at the front door is asked after while the
-// card shows, here or on a later visit, as its key is kept while it waits.
+// Pairing this device: its id (null if none, undefined until known), what hearth
+// said, and `pair`; one queued at the front door is followed up on any visit.
 function usePairing(token: string, trouble: string) {
   const [kept, setKept] = useState<string | null>();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -458,9 +453,8 @@ function usePairing(token: string, trouble: string) {
   return { kept, outcome, sending, pair };
 }
 
-// The pairing made with `key` settled by what hearth said to it (null: the front
-// door no longer has it): kept once done, and the waiting one forgotten unless it
-// still waits. The id hearth paired the device as, if it did.
+// The pairing made with `key`, settled by what hearth said (null: the front door no
+// longer has it): kept once done, forgotten unless still waiting. Gives its id.
 async function settle(
   said: Outcome | null,
   key: CryptoKey,
@@ -476,38 +470,33 @@ async function settle(
   return device;
 }
 
-// What hearth said to an invite or a new link: why not, or the link, shown only
-// now, with a button to copy it where the browser has a clipboard (not on plain
-// http, but for localhost).
+// What hearth said to an invite or a new link, and the link, shown only now, in a
+// box named by what hearth said, with Copy where the browser has a clipboard.
 function Made({
   outcome,
   invite,
 }: {
-  outcome: Outcome;
+  outcome: Outcome | null;
   invite: NonNullable<FriendsPage["invite"]>;
 }) {
   // The link copied, so a new one shown in its place reads Copy again.
   const [copied, setCopied] = useState<string | null>(null);
-  const link = "link" in outcome ? outcome.link : undefined;
+  const link = outcome && "link" in outcome ? outcome.link : undefined;
+  const said = useId();
   const made = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLInputElement>(null);
   // Brought into view, as a friend's new link is asked for far down the page (on a
   // phone, the cards stacked): a link focused, so it is selected to copy.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: on each answer
   useEffect(() => {
+    if (outcome === null) {
+      return;
+    }
     if (box.current) {
       box.current.focus();
     } else {
       made.current?.scrollIntoView({ block: "nearest" });
     }
   }, [outcome]);
-  if (link === undefined) {
-    return (
-      <div className="made" ref={made}>
-        <FormOutcome outcome={outcome} />
-      </div>
-    );
-  }
 
   async function copy(text: string) {
     try {
@@ -521,21 +510,23 @@ function Made({
 
   return (
     <div className="made" ref={made}>
-      <FormOutcome outcome={outcome} />
-      <div className="answer">
-        <input
-          ref={box}
-          readOnly
-          value={link}
-          aria-label={invite.heading}
-          onFocus={(event) => event.target.select()}
-        />
-        {navigator.clipboard && (
-          <button type="button" onClick={() => copy(link)}>
-            {copied === link ? invite.copied : invite.copy}
-          </button>
-        )}
-      </div>
+      <FormOutcome outcome={outcome} id={said} />
+      {link !== undefined && (
+        <div className="answer">
+          <input
+            ref={box}
+            readOnly
+            value={link}
+            aria-labelledby={said}
+            onFocus={(event) => event.target.select()}
+          />
+          {navigator.clipboard && (
+            <button type="button" onClick={() => copy(link)}>
+              {copied === link ? invite.copied : invite.copy}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

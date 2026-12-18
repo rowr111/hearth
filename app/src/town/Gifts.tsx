@@ -1,6 +1,5 @@
-// The owner's way, and a friend's at the front door, to leave a gift in the old
-// willow's hollow: a link that opens the form in a popup, open while the page's
-// address says so. The day's gifts are offered by kind, each to be left once.
+// Leaving a gift in the willow's hollow: a link opening the form in a popup, open
+// while the address says so; each of the day's gifts can be left once.
 
 import { type FormEvent, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -20,9 +19,8 @@ const OPEN = "gift";
 export function LeaveGift({ form }: { form: GiftForm }) {
   const [search, setSearch] = useSearchParams();
   const open = search.has(OPEN);
-  // Open or close the popup in the address, replacing it so going back leaves the
-  // page, and keeping the place on the page. The popup says it closed twice; the
-  // second does nothing.
+  // Open or close the popup in the address, replacing it (so Back leaves the page)
+  // and keeping the place; the popup's second "closed" does nothing.
   function opening(shown: boolean) {
     if (search.has(OPEN) === shown) {
       return;
@@ -79,9 +77,7 @@ function GiftChoices({ form }: { form: GiftForm }) {
   return (
     <div className="gifts">
       <h2>{form.heading}</h2>
-      <div aria-live="polite">
-        {outcome && <FormOutcome outcome={outcome} />}
-      </div>
+      <FormOutcome outcome={outcome} />
       {left ? null : form.spent ? (
         <p className="status">{form.spent}</p>
       ) : form.kinds.length > 0 ? (

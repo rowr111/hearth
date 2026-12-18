@@ -6,6 +6,7 @@ import { fakeHearth, inApp } from "../testing/testing";
 import {
   AskedPage,
   Fold,
+  FormOutcome,
   List,
   ListedSection,
   ListOr,
@@ -130,6 +131,17 @@ it("asks whether to do something that cannot be undone, with a way to keep it", 
   ).toBe("/note");
   fireEvent.click(screen.getByText("Hide it"));
   expect(onAnswer).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a status region for what hearth says to a form, there before it says it", () => {
+  const { rerender } = render(<FormOutcome outcome={null} />);
+  const region = screen.getByRole("status");
+  expect(region.textContent).toBe("");
+  rerender(<FormOutcome outcome={{ said: "Done." }} />);
+  expect(screen.getByRole("status")).toBe(region);
+  expect(region.querySelector(".sent")?.textContent).toBe("Done.");
+  rerender(<FormOutcome outcome={{ refused: ["Not today."] }} />);
+  expect(region.querySelector(".refused")?.textContent).toBe("Not today.");
 });
 
 it("makes a page from what hearth says, empty until it has answered", async () => {

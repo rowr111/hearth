@@ -1,7 +1,5 @@
-// How every page shows hearth's values (see data/): text, times, sentences, links,
-// folds, lists, thoughts, the feed, the diary, noticeboard pins, the question
-// before something that cannot be undone, what hearth said to a form, and a page's
-// own part. The letters are beside it (see letters).
+// How pages show hearth's values (see data/): text, links, lists, folds, questions,
+// what hearth said to a form, and a page's own part. The letters are in letters.
 
 import {
   type ReactElement,
@@ -53,9 +51,8 @@ export function When({ time }: { time: Time }) {
   );
 }
 
-// A link to one of hearth's pages: one of the app's own ("/days#feed" too) opens
-// without a load, keeping the place on the page if `keepPlace` (for a link to
-// the same page); any other loads as a page.
+// A link to one of hearth's pages: the app's own open without a load (keeping the
+// place on the page if `keepPlace`); any other loads.
 export function ToPage({
   link,
   keepPlace,
@@ -121,10 +118,8 @@ export function Status({ children }: { children: ReactNode }) {
   );
 }
 
-// A fold: its `heading` and how many it holds (`count`), opening to `children`.
-// It opens whenever `open` (as the newest year of letters is, or one holding the
-// month the address names), but only the visitor closes it, so closing a month
-// leaves its year open.
+// A fold: `heading` and `count`, opening to `children`. It opens whenever `open`,
+// but only the visitor closes it, so closing a month leaves its year open.
 export function Fold({
   heading,
   count,
@@ -353,9 +348,8 @@ export function PinLine({ pin }: { pin: Pin }) {
   );
 }
 
-// The question before something that cannot be undone, as a card: `heading`, what
-// doing it does (`children`), a button to do it (`answer`, sending `onAnswer`), and
-// a link to keep things as they are (`keep`) back to `settled`, no longer asking.
+// The question before something that cannot be undone, as a card: a button to do
+// it (`onAnswer`), and a link back to `settled` to keep things as they are.
 export function Question({
   heading,
   answer,
@@ -387,9 +381,24 @@ export function Question({
   );
 }
 
-// What hearth said to a form: that it is done, or why it would not; or that it is
-// sent, waiting for hearth.
-export function FormOutcome({ outcome }: { outcome: Outcome }) {
+// What hearth said to a form, in a status region on the page from the start, as a
+// screen reader reads out only what comes into one already there. `id` names it.
+export function FormOutcome({
+  outcome,
+  id,
+}: {
+  outcome: Outcome | null;
+  id?: string;
+}) {
+  return (
+    <div role="status" id={id}>
+      {outcome && <OutcomeLine outcome={outcome} />}
+    </div>
+  );
+}
+
+// That it is done, or why it would not; or that it is sent, waiting for hearth.
+function OutcomeLine({ outcome }: { outcome: Outcome }) {
   if ("said" in outcome) {
     return <p className="sent">{outcome.said}</p>;
   }
@@ -403,9 +412,8 @@ export function FormOutcome({ outcome }: { outcome: Outcome }) {
   );
 }
 
-// A page's own part, under the frame: what it shows, and when hearth made it at its
-// foot (unless not `footed`, as the Town page). It tells the frame once hearth has
-// answered.
+// A page's own part under the frame, with when hearth made it at its foot (unless
+// not `footed`); it tells the frame once hearth has answered.
 export function Page({
   updated,
   children,
@@ -418,9 +426,8 @@ export function Page({
   const { pageShown } = useOutletContext<FrameSlots>();
   const { hash } = useLocation();
   const arrival = useNavigationType();
-  // Opened by a link before hearth answered, the router found no place the address
-  // names ("#feed") to scroll to, so it is scrolled to once the answer comes. On a
-  // load or going back, the frame's ScrollRestoration puts the reader back.
+  // Opened by a link before hearth answered, it scrolls to the address's place
+  // ("#feed") once the answer comes; on a load or Back, ScrollRestoration does.
   const placeLater = useRef(updated === undefined && arrival !== "POP");
   useEffect(() => {
     if (updated === undefined) {

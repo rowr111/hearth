@@ -259,12 +259,16 @@ it("leaves a friend's note, without whom it is from, and says so", async () => {
     "Your note",
   )) as HTMLTextAreaElement;
   fireEvent.change(box, { target: { value: "Hello, Juniper!" } });
+  // Said in the card's status region, there before, so a screen reader reads it.
+  const region = within(box.closest("section") as HTMLElement).getByRole(
+    "status",
+  );
+  expect(region.textContent).toBe("");
   fireEvent.click(screen.getByText("Leave it in the mailbox"));
-  expect(
-    await screen.findByText(
-      "Your note will be in the mailbox once it has been checked.",
-    ),
-  ).toBeTruthy();
+  const said = await screen.findByText(
+    "Your note will be in the mailbox once it has been checked.",
+  );
+  expect(region.contains(said)).toBe(true);
   expect(sent(asked)).toEqual([
     ["/api/note", { token: "", note: "Hello, Juniper!", about: "" }],
   ]);

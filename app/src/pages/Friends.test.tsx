@@ -351,8 +351,13 @@ it("at the front door, invites someone new, and shows their link once, to copy",
   expect(sent(asked)).toEqual([
     ["/api/invite", { token: "the-token", username: "Moss" }],
   ]);
-  const link = screen.getByDisplayValue(LINK);
-  expect(link.closest("section")?.className).toBe("invite");
+  // The link's box is named by what hearth said, in the card's status region.
+  const link = screen.getByRole("textbox", { name: "Moss's invite is made." });
+  expect((link as HTMLInputElement).value).toBe(LINK);
+  const card = link.closest("section") as HTMLElement;
+  expect(card.className).toBe("invite");
+  const said = within(card).getByRole("status").textContent;
+  expect(said).toBe("Moss's invite is made.");
   expect(box.value).toBe("");
   fireEvent.click(screen.getByText("Copy"));
   expect(await screen.findByText("Copied")).toBeTruthy();

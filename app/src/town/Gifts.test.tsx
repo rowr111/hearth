@@ -71,10 +71,13 @@ it("leaves the gift chosen, anonymously if asked, and says so in the form's plac
   opened();
   fireEvent.click(screen.getByLabelText("a brass bell"));
   fireEvent.click(screen.getByLabelText("Leave it anonymously"));
+  // Said in the form's status region, there before, so a screen reader reads it.
+  const region = document.querySelector('.gifts [role="status"]');
+  expect(region?.textContent).toBe("");
   fireEvent.click(screen.getByText("Leave it in the hollow"));
   const said = await screen.findByText(LEFT);
   expect(said.className).toBe("sent");
-  expect(said.parentElement?.getAttribute("aria-live")).toBe("polite");
+  expect(region?.contains(said)).toBe(true);
   expect(sent(asked)).toEqual([
     ["/api/gift", { token: "the-token", offering: "2", anonymous: "1" }],
   ]);
