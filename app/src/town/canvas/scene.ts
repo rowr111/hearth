@@ -1,7 +1,5 @@
-// Where everything in the town is and how it shows, worked out without drawing:
-// the view, the resident's place and look, the pictures standing in for objects,
-// what a frame shows, what a click hits, where a card goes, the hints' "?" marks,
-// and the names shown on hover.
+// Where everything in the town is and how it shows, without drawing: the view, the
+// resident, what a frame shows, what a click hits, cards, hints and names.
 
 import type { TownWords } from "../../data/town";
 import type { Point } from "./camera";
@@ -11,7 +9,7 @@ import type { Animated, Placed, Tile, TownMap, TownState } from "./types";
 
 // How long each frame shows.
 export const IDLE_FRAME_MS = 700;
-export const WALK_FRAME_MS = 150;
+const WALK_FRAME_MS = 150;
 export const SLEEP_BOB_MS = 600;
 // How long each frame of an object come to life shows (the jukebox's lights
 // chasing).
@@ -68,9 +66,8 @@ export function roomIn(map: TownMap, state: TownState): TownMap | null {
   return state.inside ? (map.rooms[state.inside] ?? null) : null;
 }
 
-// Whether a click on a placed object opens a room: a building of a place that has
-// one.
-export function opensRoom(map: TownMap, placed: Placed): boolean {
+// Whether clicking `placed` opens a room: a building whose place has one.
+function opensRoom(map: TownMap, placed: Placed): boolean {
   return Boolean(placed.place && map.rooms[placed.place]);
 }
 
@@ -127,10 +124,9 @@ function underWay(
   return room[which].filter((shown) => shown.activities.includes(activity));
 }
 
-// Which of a seat's frames shows at `time` on the frames' clock: the first, most of
-// the time, and each of the others in turn, now and then, for a frame's time (a page
-// turned, a blink, as it reads).
-export function seatFrame(seat: Animated, time: number): string {
+// Which of a seat's frames shows at `time`: mostly the first, and now and then
+// each other in turn (a page turned, a blink).
+function seatFrame(seat: Animated, time: number): string {
   const [first, ...others] = seat.frames;
   const order = others.length
     ? others.flatMap((frame) => [first, first, first, frame])
@@ -138,9 +134,8 @@ export function seatFrame(seat: Animated, time: number): string {
   return order[Math.floor(time / IDLE_FRAME_MS) % order.length] as string;
 }
 
-// Which of an animated object's frames shows at `time` on the frames' clock: each
-// in turn, evenly, as the jukebox's lights chase round.
-export function animatedFrame(animated: Animated, time: number): string {
+// Which of an animated object's frames shows at `time`: each in turn, evenly.
+function animatedFrame(animated: Animated, time: number): string {
   const frames = animated.frames;
   return frames[Math.floor(time / ANIMATED_FRAME_MS) % frames.length] as string;
 }
@@ -156,9 +151,8 @@ export function spotIn(room: TownMap, state: TownState): Tile {
   return spots[state.activity] ?? (spots.middle as Tile);
 }
 
-// How it looks doing what it is doing: its activity's pose (the map's poses), as
-// that pose's frames, or standing, as `name` and `frames`.
-export function lookOf(
+// Its look for its activity: that pose's frames, or standing.
+function lookOf(
   town: Pictures,
   state: TownState,
 ): { name: string; frames: Picture[] } {
@@ -258,9 +252,8 @@ export function whereNow(
   };
 }
 
-// Whether what bobs (the asleep resident, the marks over things) is up a pixel (1)
-// or not (0) at `time` on the frames' clock.
-export function bobAt(time: number): number {
+// Whether what bobs (the sleeper, the marks over things) is up a pixel (1) or not.
+function bobAt(time: number): number {
   return Math.floor(time / SLEEP_BOB_MS) % 2;
 }
 

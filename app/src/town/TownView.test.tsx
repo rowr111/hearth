@@ -49,6 +49,11 @@ function toggle() {
   return document.getElementById("hint-toggle") as HTMLButtonElement;
 }
 
+// The hint button, once there is a town to show it on.
+function hintButton() {
+  return screen.findByRole("button", { name: TOWN_WORDS.hints.show });
+}
+
 function viewToggle() {
   return document.getElementById("view-toggle") as HTMLButtonElement;
 }
@@ -77,11 +82,9 @@ it("keeps the town's frame unseen until there is a town to draw in it", () => {
 it("shows a newcomer what can be clicked until they turn it off, and remembers", async () => {
   town();
   render(<TownView words={TOWN_WORDS} />);
-  const shows = await screen.findByRole("button", {
-    name: "Show what can be clicked",
-  });
+  const shows = await hintButton();
   expect(shows.textContent).toBe("?");
-  expect(shows.title).toBe("Show what can be clicked");
+  expect(shows.title).toBe(TOWN_WORDS.hints.show);
   expect(shows.getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(shows);
   expect(shows.getAttribute("aria-pressed")).toBe("false");
@@ -89,9 +92,7 @@ it("shows a newcomer what can be clicked until they turn it off, and remembers",
   // Seen once, never shown again of itself.
   cleanup();
   render(<TownView words={TOWN_WORDS} />);
-  const again = await screen.findByRole("button", {
-    name: "Show what can be clicked",
-  });
+  const again = await hintButton();
   expect(again.getAttribute("aria-pressed")).toBe("false");
   // But the ? shows them again.
   fireEvent.click(again);
@@ -108,7 +109,7 @@ it("shows no way back to the resident while the camera follows it", async () => 
   }));
   town();
   render(<TownView words={TOWN_WORDS} />);
-  await screen.findByRole("button", { name: "Show what can be clicked" });
+  await hintButton();
   const follow = document.getElementById("follow-toggle") as HTMLButtonElement;
   expect(follow.hidden).toBe(true);
 });
@@ -122,7 +123,7 @@ it("shows no hints until there is a town to show them on", () => {
 it("draws the town at once when it is shown again, its art and map asked for once", async () => {
   town();
   render(<TownView words={TOWN_WORDS} />);
-  await screen.findByRole("button", { name: "Show what can be clicked" });
+  await hintButton();
   cleanup();
   render(<TownView words={TOWN_WORDS} />);
   expect(document.querySelector(".frame")?.className).toBe("frame");
@@ -157,9 +158,7 @@ it("shows every ? again with the ? on the frame, those clicked before too", asyn
   window.localStorage.setItem("hearth clicked hints", '["mailbox"]');
   town();
   render(<TownView words={TOWN_WORDS} />);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Show what can be clicked" }),
-  );
+  fireEvent.click(await hintButton());
   expect(window.localStorage.getItem("hearth clicked hints")).toBe("[]");
 });
 
@@ -247,8 +246,7 @@ const MAIL = {
   link: { href: "/note", text: "Leave a note" },
 };
 
-// The street, once it is drawn: its canvas, sized then to its two tiles across.
-// Its cards as given.
+// The street drawn, with `cards`: its canvas, sized to its two tiles across.
 async function streetDrawn(cards: unknown = { mail: MAIL }) {
   drawableTown();
   town({

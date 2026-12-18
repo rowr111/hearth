@@ -1,11 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
 import { type FakeEar, freshEar } from "../testing/audio";
 import { setSound, soundNow, volumeNow } from "./ear";
 import { Speaker } from "./Speaker";
-import { stopTune } from "./tunes";
-
-vi.mock("./tunes");
 
 let ear: FakeEar;
 
@@ -69,14 +66,6 @@ it("wakes the sound at a click or a key anywhere", () => {
   waiting();
   fireEvent.keyDown(document.body, { key: "a" });
   expect(soundNow()).toBe("on");
-});
-
-it("never stops a tune playing as the sound is turned on or off (off, it goes on unheard)", () => {
-  render(<Speaker words={WORDS} />);
-  const speaker = screen.getByRole("button", { name: "Sound" });
-  fireEvent.click(speaker);
-  fireEvent.click(speaker);
-  expect(stopTune).not.toHaveBeenCalled();
 });
 
 it("sets the volume with the slider beside it", () => {

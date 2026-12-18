@@ -1,5 +1,4 @@
-// The town's things whose cards open in a popup, not beside them, and the popup
-// open: made as it opens and gone once it closes, so each opens afresh.
+// The town's cards that open in a popup, and the popup open, made afresh each time.
 
 import type { TownCards } from "../../data/town";
 import { BookshelfPopup } from "./Bookshelf";
@@ -11,8 +10,7 @@ import {
   WritingPopup,
 } from "./Gallery";
 
-// The cards that open in a popup.
-export const POPUPS = [
+const POPUPS = [
   "writing",
   "books",
   "frame",
@@ -22,8 +20,7 @@ export const POPUPS = [
 ] as const;
 export type PopupName = (typeof POPUPS)[number];
 
-// The popup open, with the cards hearth sent, and for a frame, which one (from 1,
-// left to right).
+// The popup open, with the cards hearth sent, and for a frame, which one (from 1).
 export type OpenPopup = { name: PopupName; cards: TownCards; frame: number };
 
 // Whether a card opens in a popup, not beside what was clicked.

@@ -669,9 +669,8 @@ h3 {
   margin-bottom: 0;
 }
 
-/* The town: drawn at whole-number scales by town.js, so the browser never smooths
-   or stretches its pixels. It sits in its frame in the middle of the Town page, at
-   the largest scale that fits there. */
+/* The town: drawn at the largest whole-number scale that fits (the app's
+   town/canvas/draw.ts, scaleToFit), so the browser never smooths its pixels. */
 
 .town canvas {
   display: block;
@@ -679,9 +678,8 @@ h3 {
   image-rendering: pixelated;
 }
 
-/* The frame: a pixel border in the town's palette, wood edged in ink, its corners
-   stepped as pixel art's are (the ink edges leave them out). town.js leaves room for
-   it: 8px of padding and 4px of edge on each side. */
+/* The frame: a pixel border of wood edged in ink, its corners stepped. draw.ts
+   leaves room for it (FRAME_ROOM): 8px of padding and 4px of edge a side. */
 
 .frame {
   position: relative;

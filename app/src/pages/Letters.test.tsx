@@ -182,8 +182,7 @@ const YOURS: ConversationList = conversationList(
   "You have not written to Juniper yet.",
 );
 
-// Letters as a friend at the front door sees it: the form, then their own
-// conversations, then everyone else's.
+// Letters as a friend at the front door sees it: the form, theirs, then the rest.
 const FRIENDS = {
   ...SHOWN,
   about: "Everyone who visits can read these, once they have been checked.",
@@ -204,7 +203,7 @@ it("shows a friend the form, their letters and everyone else's, each on its own 
   expect(screen.getByText("waiting to be checked").className).toBe("status");
   // They write only as themselves: no choice of whom.
   expect(screen.queryByLabelText("From")).toBeNull();
-  // And they are told how well the resident knows them, under the letters' heading.
+  // Under the heading, how well the resident knows them.
   const friendship = screen.getByText("Juniper knows you.");
   expect(friendship.className).toBe("status");
   expect(friendship.closest("section")?.className).toBe("notes letters");
@@ -300,8 +299,7 @@ it("keeps a reply being written when its conversation moves to an earlier month"
   fireEvent.change(screen.getByLabelText("Write back"), {
     target: { value: "Me again." },
   });
-  // A newer conversation takes its place among the latest; it goes to an open
-  // month.
+  // A newer one takes its place among the latest; it goes to an open month.
   const newer = conversationOf(11, [
     letterItem({ id: 11, said: { text: "Newer." } }),
   ]);
@@ -434,7 +432,8 @@ it("says a friend's note was not passed on once the check discards it", async ()
 });
 
 it("keeps what was said of a note not in the list, as one taken down", async () => {
-  fakeHearth(() => FRIENDS, {
+  // A new copy each time, as a browser reads each answer afresh.
+  fakeHearth(() => ({ ...FRIENDS }), {
     status: 200,
     body: {
       said: "Your note will be in the mailbox once it has been checked.",
@@ -447,14 +446,13 @@ it("keeps what was said of a note not in the list, as one taken down", async () 
     target: { value: "Hello, Juniper!" },
   });
   fireEvent.click(screen.getByText("Leave it in the mailbox"));
-  expect(
-    await screen.findByText(
-      "Your note will be in the mailbox once it has been checked.",
-    ),
-  ).toBeTruthy();
+  const waiting = "Your note will be in the mailbox once it has been checked.";
+  expect(await screen.findByText(waiting)).toBeTruthy();
+  // The page's data again, once it has come.
   await act(async () => {
-    askAgain("/api/letters");
+    await askAgain("/api/letters");
   });
+  expect(screen.getByText(waiting)).toBeTruthy();
   expect(
     screen.queryByText("Your note has been checked and is in the mailbox."),
   ).toBeNull();

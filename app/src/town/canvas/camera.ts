@@ -1,12 +1,7 @@
-// The town's camera, on a phone-sized screen: rather than the whole town shrunk to
-// fit, a window onto it as wide as the page, with the town drawn closer inside it.
-// It follows the resident, gliding as it goes (see glide), until the town is
-// dragged (panBy); from then it stays where it was left until it is asked to follow
-// again. A pinch zooms it a level at a time (see pinched), about the point between
-// the fingers, or, while it follows, about the resident. Its zoom levels are whole
-// numbers of the screen's own pixels to each of the town's, so the town's pixels
-// stay crisp squares (see zooms), and the part shown never goes past the town's
-// edges (see shownPart).
+// The town's camera on a phone-sized screen: a window as wide as the page onto the
+// town drawn closer. It glides after the resident until the town is dragged, then
+// stays until asked to follow again. A pinch zooms a level at a time, each a whole
+// number of screen pixels to a town pixel, so the pixels stay crisp.
 
 export type Point = { x: number; y: number };
 export type Size = { width: number; height: number };
@@ -47,9 +42,8 @@ export function zooms(
   return { levels, start };
 }
 
-// The level in `levels` nearest to `wanted`, in proportion: twice as close is as
-// far from it as half as close.
-export function nearest(levels: readonly number[], wanted: number): number {
+// The level nearest to `wanted` by ratio, so double and half are equally far.
+function nearest(levels: readonly number[], wanted: number): number {
   const off = (level: number) => Math.abs(Math.log(level / wanted));
   return levels.reduce((best, level) =>
     off(level) < off(best) ? level : best,

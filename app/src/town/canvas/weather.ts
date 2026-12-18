@@ -1,6 +1,5 @@
-// The weather over the town (rain, snow, fog, clouds, a patchy grey sky when it is
-// overcast, a storm's lightning), drawn as blocky marks in step with the town's
-// pixels.
+// The weather over the town (rain, snow, fog, clouds, an overcast sky, a storm's
+// lightning), drawn as blocky as the town's pixels.
 
 import type { Pen, Weather } from "./types";
 
@@ -19,9 +18,9 @@ const FLASH_EVERY_MS = 12000;
 const FLASH = { steps: 2, alpha: 0.45 };
 const FLICKER = { step: 3, alpha: 0.25 };
 
-// A steady random-looking number from 0 to 1 for `n`, so each drop and flake keeps
-// its own place from frame to frame.
-export function steady(n: number): number {
+// A random-looking number from 0 to 1 that stays the same for `n`, so each drop
+// keeps its place from frame to frame.
+function steady(n: number): number {
   const x = Math.sin(n * 12.9898) * 43758.5453;
   return x - Math.floor(x);
 }

@@ -1,14 +1,13 @@
-// The light of the town's hour, laid over the town: a blue dusk at night, pink at
-// dawn, amber at sundown; and the warm glow of a lit lamp, or a lit window, when the
-// light is low.
+// The hour's light over the town (blue at night, pink at dawn, amber at sundown),
+// and the glow of a lit lamp or window when it is low.
 
 import { litName, type Pictures } from "./pictures";
 import type { Pen, TownMap, TownState } from "./types";
 
 type Color = [number, number, number, number];
 
-// The light through the town's day: at each hour, a color laid over the town and
-// how strongly (0 for none), blended smoothly between one hour and the next.
+// The color laid over the town at each hour and its strength (0: none), blended
+// between the hours.
 const LIGHT: [number, Color][] = [
   [0, [20, 24, 60, 0.5]],
   [5, [20, 24, 60, 0.5]],
@@ -20,15 +19,13 @@ const LIGHT: [number, Color][] = [
   [24, [20, 24, 60, 0.5]],
 ];
 
-// How strong the hour's darkness must be before lamps and lit windows glow (the
-// evening on, see LIGHT).
-export const LOW_LIGHT = 0.2;
+// How dark the hour must be for lamps and lit windows to glow.
+const LOW_LIGHT = 0.2;
 // How much of the hour's light reaches inside.
 export const INSIDE_LIGHT = 0.6;
 
-// A lit lamp's glow at night: how many town pixels it reaches, its warm color, how
-// strong it is where it starts, and how it fades on the way out (as [how far out,
-// share of its strength]), to nothing at its edge.
+// A lit lamp's glow: its reach in town pixels, color, strength in the middle, and
+// fade as [how far out, share of the strength].
 const GLOW_REACH = 40;
 const GLOW_COLOR: [number, number, number] = [255, 190, 110];
 const GLOW_STRENGTH = 0.38;
@@ -39,7 +36,7 @@ const GLOW_FADE: [number, number][] = [
   [1, 0],
 ];
 
-// The light at `hour`, as [red, green, blue, strength], blended from LIGHT.
+// The light at `hour`, as [red, green, blue, strength].
 export function lightAt(hour: number): Color {
   for (let n = 1; n < LIGHT.length; n += 1) {
     const [toHour, to] = LIGHT[n] as [number, Color];
@@ -54,12 +51,11 @@ export function lightAt(hour: number): Color {
   return (LIGHT[LIGHT.length - 1] as [number, Color])[1];
 }
 
-// Whether the hour is dark enough for lamps and lit windows to glow.
 export function lowLight(hour: number): boolean {
   return lightAt(hour)[3] >= LOW_LIGHT;
 }
 
-// Whether the lamp burns: its oil has not run out.
+// The lamp burns until its oil runs out.
 export function lampLit(state: TownState): boolean {
   return state.chores.lamp !== "out";
 }
@@ -79,8 +75,7 @@ export function drawLight(
   }
 }
 
-// A warm glow, round and fading smoothly, around a point (in the town's pixels),
-// brightening what is under it.
+// A smooth round glow around a point in the town's pixels.
 function glowAround(pen: Pen, x: number, y: number, scale: number) {
   const [middleX, middleY, reach] = [x * scale, y * scale, GLOW_REACH * scale];
   const glow = pen.createRadialGradient(
@@ -105,8 +100,7 @@ function glowAround(pen: Pen, x: number, y: number, scale: number) {
   pen.restore();
 }
 
-// A lit lamp's warm glow when the light is low, in blocky rings around it that add
-// up toward it, brightening the room.
+// A lit lamp's smooth round glow when the light is low.
 export function drawGlow(
   pen: Pen,
   town: Pictures,
@@ -122,8 +116,7 @@ export function drawGlow(
   glowAround(pen, (lamp.x + 0.5) * size, (lamp.y + 0.5) * size, scale);
 }
 
-// The buildings shown lit (see shownAs) glowing warm at their windows, out into the
-// dark around them.
+// The buildings shown lit (see shownAs) glowing at their windows.
 export function drawLitWindows(
   pen: Pen,
   town: Pictures,

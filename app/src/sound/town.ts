@@ -1,6 +1,6 @@
-// Sounds on the Town page: the door as the resident goes in or out, and a tune it
-// puts on from the jukebox. Made with the Web Audio API, so there are no sound
-// files; nothing plays until the page is clicked or while the tab is hidden.
+// The Town page's sounds, made with the Web Audio API: the door, and the tune the
+// resident puts on from the jukebox. Nothing starts until the page is clicked or
+// while the tab is hidden; a tune already playing plays on to its end.
 
 import { earNow, earOut, setSound, soundNow, wakeEar } from "./ear";
 import { playTune, tunePlaying } from "./tunes";
@@ -8,9 +8,8 @@ import { playTune, tunePlaying } from "./tunes";
 // How loud the door is at most (from 0 to 1, before the volume).
 const VOLUME = 0.3;
 
-// The speaker pressed. On, the sound goes off, a tune playing going on unheard.
-// Off, or on but waiting, it is turned on and woken, the door playing once; or off
-// again where the browser will not make it.
+// The speaker pressed: on, it goes off (a tune plays on unheard); off or waiting,
+// it goes on and wakes with the door, or back off if the browser will not wake it.
 export function toggleSound() {
   if (soundNow() === "on") {
     setSound(false);
@@ -73,18 +72,17 @@ function thump(ear: AudioContext, at: number) {
   burst.start(at);
 }
 
-// Whether the sound is on and can be heard.
 function heard(): boolean {
   return soundNow() === "on" && playable();
 }
 
-// Whether a tune can play, heard or not: the page may play sound, and the tab shows.
+// Whether a tune can play, heard or not: sound is allowed and the tab shows.
 export function playable(): boolean {
   const ear = earNow();
   return ear !== null && ear.state === "running" && !document.hidden;
 }
 
-// The door, as the resident goes in or out, if the sound is on and can be heard.
+// The door, as the resident goes in or out, if heard.
 export function door() {
   const ear = earNow();
   if (!heard() || ear === null) {
@@ -95,8 +93,7 @@ export function door() {
   thump(ear, at + 0.4);
 }
 
-// The tune `number` it put on from the jukebox, played from its start, heard or
-// not; never over a tune already playing.
+// The jukebox tune `number`, from its start, heard or not; never over another.
 export function putOn(number: number) {
   if (playable() && !tunePlaying()) {
     void playTune(number, () => {});

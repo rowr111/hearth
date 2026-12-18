@@ -1,12 +1,11 @@
-// The town's art as pictures, each a small canvas of its pixels, ready to draw:
-// its tiles, its objects, and the resident's frames, standing, walking, in each
-// pose, asleep, thinking, and as the face shown while it is indoors.
+// The town's art as pictures, each a small canvas ready to draw: the tiles, the
+// objects, and the resident's frames.
 
 import type { Art, Drawn, Tile, TownMap } from "./types";
 
-// A shade pixel ("-" in the art) is not a color but a see-through dark laid over
-// whatever is under it, for shadows; this is its color and how dark it is.
-export const SHADE = "-";
+// A shade pixel ("-" in the art) lays a see-through dark over what is under it,
+// for shadows: its color and alpha.
+const SHADE = "-";
 export const SHADE_COLOR = [47, 42, 53];
 export const SHADE_ALPHA = 0.3;
 

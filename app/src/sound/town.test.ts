@@ -3,7 +3,7 @@ import { type FakeEar, fakeEar, freshEar } from "../testing/audio";
 import { setHidden } from "../testing/testing";
 import { setSound, soundNow } from "./ear";
 import { door, putOn, toggleSound } from "./town";
-import { playTune, tunePlaying } from "./tunes";
+import { playTune, stopTune, tunePlaying } from "./tunes";
 
 vi.mock("./tunes");
 
@@ -63,6 +63,8 @@ it("turns the sound on and off at the speaker, the door playing once as it comes
   toggleSound();
   expect(soundNow()).toBe("off");
   expect(played().thump).toHaveLength(1);
+  // A tune playing goes on, unheard.
+  expect(stopTune).not.toHaveBeenCalled();
 });
 
 it("wakes the sound pressed while it waits, keeping it on, the door playing", async () => {

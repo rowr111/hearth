@@ -636,7 +636,7 @@
 ..............----------........
 
 # The noticeboard with one, two or three things pinned on it, as many as are, up
-# to three (see town.js); the board itself is drawn empty.
+# to three (see the app's town/canvas/scene.ts); the board itself is drawn empty.
 
 == noticeboard 1 pin 1x1 ==
 ................................

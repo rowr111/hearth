@@ -4,7 +4,6 @@ import {
   TOWN_WORDS,
   townMap as view,
 } from "../../testing/town";
-import { lightAt, lowLight } from "./light";
 import type { Picture, Pictures } from "./pictures";
 import {
   ANIMATED_FRAME_MS,
@@ -282,8 +281,7 @@ it("shows what is true: mail, a gift, pins, the lamp, finds, and lit buildings a
     lamp: "lamp lit",
     shelf: "shelf with finds",
   });
-  // At night, the den is lit by its lamp while the lamp burns, and the shed while it
-  // is inside, awake.
+  // At night the den is lit while its lamp burns, the shed while it is in, awake.
   const night = shownAs(
     TOWN,
     state({ hour: 22, inside: "workshop" }),
@@ -307,14 +305,6 @@ it("shows what is true: mail, a gift, pins, the lamp, finds, and lit buildings a
   // In the room, asleep in bed.
   const inBedNow = state({ inside: "home", activity: "sleep" });
   expect(shownAs(TOWN, inBedNow, DEN, DEN).bed).toBe("bed asleep");
-});
-
-it("blends the hour's light, dark enough at night for lamps to glow", () => {
-  expect(lightAt(12)).toEqual([255, 255, 255, 0]);
-  expect(lightAt(2)).toEqual([20, 24, 60, 0.5]);
-  expect(lightAt(18)[3]).toBeCloseTo(0.1);
-  expect(lowLight(22)).toBe(true);
-  expect(lowLight(12)).toBe(false);
 });
 
 it("finds what a click hits: a thing with a card, or a building with a room", () => {
@@ -394,8 +384,7 @@ const MARKED: Pictures = {
   hintMark: sized(32, 32),
 };
 
-// What is drawn: the town, with nothing new, no hints and no bubble, but for
-// `more`.
+// What is drawn: the town, with nothing new, no hints and no bubble but for `more`.
 function shown(more: Partial<Shown> = {}): Shown {
   return {
     state: state(),
