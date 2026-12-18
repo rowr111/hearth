@@ -6,12 +6,10 @@ import json
 from datetime import datetime, timedelta
 
 import pytest
-from fakes import PRICES, ROUTINE_MODEL, FakeClient, claude
 from fakes import RESIDENT as IDENTITY
-from fakes import reply as fake_reply
+from fakes import ROUTINE_MODEL, FakeProvider, answered
 
 from hearth.thinking.brain import Brain
-from hearth.thinking.budget import Budget
 from hearth.thinking.town.mending import (
     LookedOver,
     ModelMender,
@@ -21,7 +19,6 @@ from hearth.thinking.town.mending import (
     room_in_collection_prompt,
     room_on_shelf_prompt,
 )
-from hearth.town.clock import ManualClock
 from hearth.town.finds import COLLECTION_SIZE, Find, Finds
 from hearth.town.mending import SHELF_ROOM, Mending
 
@@ -43,12 +40,10 @@ def brought(conn):
     return finds.record(box, AFTERNOON, made_up=True)
 
 
-def make(conn, *replies, allowance=3.0):
-    client = FakeClient(
-        *(fake_reply(json.dumps(r), model=ROUTINE_MODEL) for r in replies)
-    )
-    budget = Budget(conn, ManualClock(AFTERNOON), allowance, PRICES)
-    return ModelMender(Brain(claude(client), budget), IDENTITY), client
+def make(budget, *replies):
+    """The mender, answered with each of `replies` in JSON, and its provider."""
+    provider = FakeProvider(*(answered(json.dumps(r)) for r in replies))
+    return ModelMender(Brain(provider, budget), IDENTITY), provider
 
 
 def test_looking_over_it_is_told_the_shelf_in_words_with_its_notes(conn):
@@ -73,31 +68,32 @@ def test_the_instructions_say_what_the_shelf_and_the_collection_hold():
     assert f"on the shelf in your den, which holds {COLLECTION_SIZE}" in system
 
 
-def test_the_small_model_chooses_what_is_next_and_what_to_give_up_on(conn):
-    mender, client = make(conn, {"next": 2, "give_up": 1})
+def test_the_small_model_chooses_what_is_next_and_what_to_give_up_on(conn, budget):
+    mender, provider = make(budget, {"next": 2, "give_up": 1})
     assert mender.look_over(AFTERNOON, shelf(conn)) == LookedOver(next=2, give_up=1)
-    [call] = client.messages.calls
-    assert call["model"] == ROUTINE_MODEL
-    schema = call["output_config"]["format"]["schema"]
-    assert schema["required"] == ["next", "give_up"]
+    [request] = provider.requests
+    assert request.model == ROUTINE_MODEL
+    assert request.schema["required"] == ["next", "give_up"]
 
 
 @pytest.mark.parametrize(
     "answer",
     [{"next": 0, "give_up": 0}, {"next": 3, "give_up": -1}, {"next": True}, {}],
 )
-def test_a_number_not_on_the_shelf_is_no_choice(conn, answer):
-    mender, _ = make(conn, answer)
+def test_a_number_not_on_the_shelf_is_no_choice(conn, budget, answer):
+    mender, _ = make(budget, answer)
     assert mender.look_over(AFTERNOON, shelf(conn)) == LookedOver()
 
 
-def test_with_the_shelf_full_it_chooses_what_goes_in_storage_or_turns_it_down(conn):
+def test_with_the_shelf_full_it_chooses_what_goes_in_storage_or_turns_it_down(
+    conn, budget
+):
     things = shelf(conn)
-    mender, client = make(conn, {"store": 2}, {"store": 0})
+    mender, provider = make(budget, {"store": 2}, {"store": 0})
     held = brought(conn)
     assert mender.room_on_shelf(AFTERNOON, things, held) == 2
     assert mender.room_on_shelf(AFTERNOON, things, held) is None
-    prompt = client.messages.calls[0]["messages"][0]["content"]
+    prompt = provider.requests[0].prompt
     assert (
         "You have brought a tin box to the workshop to mend: its lid sticks. But "
         "your shelf of half-mended things is full:" in prompt
@@ -105,7 +101,7 @@ def test_with_the_shelf_full_it_chooses_what_goes_in_storage_or_turns_it_down(co
     assert "or 0 to put a tin box back where you found it instead" in prompt
 
 
-def test_with_its_collection_full_it_chooses_what_to_let_go(conn):
+def test_with_its_collection_full_it_chooses_what_to_let_go(conn, budget):
     mending = Mending(conn)
     _, umbrella = mending.shelf()
     finds = Finds(conn, ())
@@ -117,23 +113,23 @@ def test_with_its_collection_full_it_chooses_what_to_let_go(conn):
         prompt
     )
     assert "1. a feather" in prompt
-    mender, _ = make(conn, {"let_go": 1}, {"let_go": 2})
+    mender, _ = make(budget, {"let_go": 1}, {"let_go": 2})
     assert mender.room_in_collection(AFTERNOON, finds.kept(), umbrella.found) == 1
     assert mender.room_in_collection(AFTERNOON, finds.kept(), umbrella.found) is None
 
 
-def test_once_the_allowance_is_spent_it_chooses_as_with_simple_rules(conn):
-    mender, client = make(conn, allowance=0)
+@pytest.mark.allowance(0)
+def test_once_the_allowance_is_spent_it_chooses_as_with_simple_rules(conn, budget):
+    mender, provider = make(budget)
     things = shelf(conn)
     assert mender.look_over(AFTERNOON, things) == LookedOver()
     assert mender.room_on_shelf(AFTERNOON, things, brought(conn)) is None
-    assert client.messages.calls == []
+    assert provider.requests == []
 
 
-def test_an_answer_that_is_not_json_is_no_choice(conn):
-    client = FakeClient(fake_reply("not json", model=ROUTINE_MODEL))
-    budget = Budget(conn, ManualClock(AFTERNOON), 3.0, PRICES)
-    mender = ModelMender(Brain(claude(client), budget), IDENTITY)
+def test_an_answer_that_is_not_json_is_no_choice(conn, budget):
+    provider = FakeProvider(answered("not json"))
+    mender = ModelMender(Brain(provider, budget), IDENTITY)
     assert mender.look_over(AFTERNOON, shelf(conn)) == LookedOver()
 
 

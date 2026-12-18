@@ -41,3 +41,6 @@ testpaths = ["tests"]
 # So every test, in any folder, can use the shared fakes (tests/fakes.py).
 pythonpath = ["tests"]
 addopts = ["--strict-markers"]
+markers = [
+    "allowance(usd): the day's allowance the thinking tests' budget fixture gives",
+]

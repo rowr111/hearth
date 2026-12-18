@@ -5,13 +5,11 @@ import random
 from datetime import datetime
 
 import pytest
-from fakes import PRICES, ROUTINE_MODEL, FakeClient, claude
 from fakes import RESIDENT as IDENTITY
-from fakes import reply as fake_reply
+from fakes import ROUTINE_MODEL, FakeProvider, answered
 
 from hearth.reading.books import FINISHED, PUT_DOWN, READING, Book, Pages
 from hearth.thinking.brain import Brain
-from hearth.thinking.budget import Budget
 from hearth.thinking.reading import (
     MOST_STRUCK_CHARS,
     ChoiceContext,
@@ -26,7 +24,6 @@ from hearth.thinking.reading import (
     sitting_prompt,
     sitting_system_prompt,
 )
-from hearth.town.clock import ManualClock
 
 EVENING = datetime(2026, 12, 2, 20).astimezone()
 WALDEN = Book(
@@ -94,12 +91,10 @@ def sitting(pages=PAGES, last_time=None):
     return SittingContext(EVENING, "You feel calm.", ["moss"], pages, last_time)
 
 
-def make(conn, client, allowance=3.0, rng=None):
-    budget = Budget(conn, ManualClock(EVENING), allowance, PRICES)
-    reader = ModelReader(
-        Brain(claude(client), budget), IDENTITY, rng=rng or random.Random()
-    )
-    return reader, budget
+def make(budget, *answers, rng=None):
+    provider = FakeProvider(*answers)
+    brain = Brain(provider, budget)
+    return ModelReader(brain, IDENTITY, rng=rng or random.Random()), provider
 
 
 # --- Choosing a book ------------------------------------------------------------------
@@ -140,20 +135,17 @@ def test_the_book_chosen_is_the_one_its_number_names(answer, chosen):
     assert parse_choice(answer, SHELF) == chosen
 
 
-def test_the_small_model_chooses_with_a_fixed_answer_shape(conn):
-    client = FakeClient(fake_reply('{"book": "1"}', model=ROUTINE_MODEL))
-    reader, budget = make(conn, client, rng=random.Random(SEED))
+def test_the_small_model_chooses_with_a_fixed_answer_shape(budget):
+    reader, provider = make(budget, answered('{"book": "1"}'), rng=random.Random(SEED))
     # It is shown the shelf in a new order, and its number names the book there.
     shown = random.Random(SEED).sample(SHELF, len(SHELF))
     assert shown != list(SHELF)
     assert reader.choose_book(choice()) == shown[0].book
-    [call] = client.messages.calls
-    assert call["model"] == ROUTINE_MODEL
-    assert call["output_config"]["format"]["schema"]["required"] == ["book"]
-    [message] = call["messages"]
-    listed = [line for line in message["content"].splitlines() if line[:2] == "1."]
+    [request] = provider.requests
+    assert request.model == ROUTINE_MODEL
+    assert request.schema["required"] == ["book"]
+    listed = [line for line in request.prompt.splitlines() if line[:2] == "1."]
     assert listed[0].startswith(f"1. {shown[0].book.title}, by")
-    assert budget.calls_today() == 1
 
 
 # --- A sitting --------------------------------------------------------------------------
@@ -208,27 +200,25 @@ def test_what_struck_it_is_kept_short():
     assert made.struck.endswith("...")
 
 
-def test_the_small_model_reads_with_a_fixed_answer_shape(conn):
+def test_the_small_model_reads_with_a_fixed_answer_shape(budget):
     answer = (
         '{"struck": "Deliberately!", "line": "to live deliberately", "go_on": true}'
     )
-    client = FakeClient(fake_reply(answer, model=ROUTINE_MODEL))
-    reader, _ = make(conn, client)
+    reader, provider = make(budget, answered(answer))
     assert reader.read(sitting()) == Sitting(
         "Deliberately!", "to live deliberately", go_on=True
     )
-    [call] = client.messages.calls
-    assert call["model"] == ROUTINE_MODEL
-    schema = call["output_config"]["format"]["schema"]
-    assert schema["required"] == ["struck", "line", "go_on"]
+    [request] = provider.requests
+    assert request.model == ROUTINE_MODEL
+    assert request.schema["required"] == ["struck", "line", "go_on"]
 
 
-def test_nothing_is_read_once_the_allowance_is_spent(conn):
-    client = FakeClient()
-    reader, _ = make(conn, client, allowance=0)
+@pytest.mark.allowance(0)
+def test_nothing_is_read_once_the_allowance_is_spent(budget):
+    reader, provider = make(budget)
     assert reader.read(sitting()) is None
     assert reader.choose_book(choice()) is None
-    assert client.messages.calls == []
+    assert provider.requests == []
 
 
 # --- The scripted reader -----------------------------------------------------------

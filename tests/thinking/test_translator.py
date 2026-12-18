@@ -1,18 +1,15 @@
-"""Translating the pages, with a fake client: these tests never call the real API."""
+"""Translating the pages, with a fake provider: these tests never call the real API."""
 
 import json
 from datetime import datetime
 
-import anthropic
-import httpx2
 import pytest
-from fakes import PRICES, ROUTINE_MODEL, FakeClient, claude
-from fakes import reply as fake_reply
+from fakes import ROUTINE_MODEL, FakeProvider, answered
 
-from hearth import storage
 from hearth.resident.identity import Identity
 from hearth.thinking.brain import Brain
-from hearth.thinking.budget import Budget, Usage
+from hearth.thinking.budget import Usage
+from hearth.thinking.providers.request import Unreachable
 from hearth.thinking.translator import (
     ANSWER_SCHEMA,
     QUOTED_CHARS,
@@ -24,7 +21,6 @@ from hearth.thinking.translator import (
     translator_prompt,
     translator_system_prompt,
 )
-from hearth.town.clock import ManualClock
 
 NOW = datetime(2026, 11, 29, 14).astimezone()
 RESIDENT = Identity(
@@ -40,13 +36,6 @@ TEXTS = [
     ("Kyou wa ame.", "a letter from {owner} to {resident}"),
     ("Good night, Bramble.", "a letter from {owner} to {resident}"),
 ]
-
-
-def reply(answer, stop_reason="end_turn"):
-    text = answer if isinstance(answer, str) else json.dumps(answer)
-    return fake_reply(
-        text, ROUTINE_MODEL, stop_reason, thinking=False, output_tokens=500
-    )
 
 
 ANSWER = {
@@ -68,16 +57,13 @@ ANSWER = {
 }
 
 
-@pytest.fixture
-def budget(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Budget(conn, ManualClock(NOW), allowance_usd=10.0, prices=PRICES)
-    conn.close()
-
-
-def translator(budget, answer=ANSWER, stop_reason="end_turn"):
-    client = FakeClient(reply(answer, stop_reason))
-    return ModelTranslator(Brain(claude(client), budget), RESIDENT, TERMS), client
+def translator(budget, answer=ANSWER, stopped="done"):
+    """The translator, answered with `answer` (in JSON, unless text), and its provider,
+    which bills the small model for it."""
+    text = answer if isinstance(answer, str) else json.dumps(answer)
+    billed = ((ROUTINE_MODEL, Usage(1000, 500)),)
+    provider = FakeProvider(answered(text, stopped), billed=billed)
+    return ModelTranslator(Brain(provider, budget), RESIDENT, TERMS), provider
 
 
 def test_each_text_comes_back_in_both_languages_its_own_as_it_was(budget):
@@ -98,20 +84,15 @@ def test_each_text_comes_back_in_both_languages_its_own_as_it_was(budget):
 
 
 def test_the_request_is_the_small_model_with_its_instructions_cached(budget):
-    translate, client = translator(budget)
+    translate, provider = translator(budget)
     translate.translate(TEXTS)
-    [request] = client.messages.calls
-    assert request["model"] == ROUTINE_MODEL
-    [system] = request["system"]
-    assert system["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
-    assert system["text"] == translator_system_prompt(RESIDENT, TERMS)
-    assert request["output_config"]["format"] == {
-        "type": "json_schema",
-        "schema": ANSWER_SCHEMA,
-    }
-    [message] = request["messages"]
+    [request] = provider.requests
+    assert request.model == ROUTINE_MODEL
+    assert request.repeated
+    assert request.system == translator_system_prompt(RESIDENT, TERMS)
+    assert request.schema == ANSWER_SCHEMA
     # Each kind goes with the names filled in.
-    assert json.loads(message["content"])[1] == {
+    assert json.loads(request.prompt)[1] == {
         "number": 2,
         "kind": "a letter from Wren to Bramble",
         "text": "Kyou wa ame.",
@@ -140,30 +121,25 @@ def test_nothing_is_sent_once_translating_s_share_is_used(budget):
     budget.record(
         ROUTINE_MODEL, Usage(input_tokens=0, output_tokens=2_000_000), translating=True
     )
-    translate, client = translator(budget)
+    translate, provider = translator(budget)
     assert translate.translate(TEXTS) is None
-    assert client.messages.calls == []
+    assert provider.requests == []
 
 
 def test_a_model_that_cannot_be_reached_is_no_fault_of_the_texts(budget):
-    down = anthropic.APIConnectionError(
-        request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
-    )
-    # Twice, as it is asked again.
-    translate = ModelTranslator(
-        Brain(claude(FakeClient(down, down)), budget), RESIDENT, TERMS
-    )
+    provider = FakeProvider(Unreachable())
+    translate = ModelTranslator(Brain(provider, budget), RESIDENT, TERMS)
     assert translate.translate(TEXTS) is None
 
 
 @pytest.mark.parametrize(
-    ("answer", "stop_reason"),
-    [(ANSWER, "refusal"), (ANSWER, "max_tokens"), ("not json", "end_turn")],
+    ("answer", "stopped"),
+    [(ANSWER, "refused"), (ANSWER, "cut short"), ("not json", "done")],
 )
 def test_a_refusal_or_an_answer_that_cannot_be_read_fails_every_text(
-    budget, answer, stop_reason
+    budget, answer, stopped
 ):
-    translate, _ = translator(budget, answer, stop_reason)
+    translate, _ = translator(budget, answer, stopped)
     assert translate.translate(TEXTS) == {}
 
 

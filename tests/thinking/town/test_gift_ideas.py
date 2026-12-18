@@ -6,11 +6,11 @@ from dataclasses import replace
 from datetime import date, datetime
 
 import pytest
-from fakes import PRICES, RESIDENT, WRITING_MODEL, FakeProvider
+from fakes import RESIDENT, WRITING_MODEL, FakeProvider, answered
 
 from hearth.thinking.brain import Brain
-from hearth.thinking.budget import Budget, Usage
-from hearth.thinking.providers.request import Answer, Unreachable
+from hearth.thinking.budget import Usage
+from hearth.thinking.providers.request import Unreachable
 from hearth.thinking.town.gift_ideas import (
     IDEAS_SCHEMA,
     MAX_THEME_WORDS,
@@ -20,7 +20,6 @@ from hearth.thinking.town.gift_ideas import (
     parse_ideas,
 )
 from hearth.thinking.town.offering import gift_kinds
-from hearth.town.clock import ManualClock
 from hearth.town.gifts import (
     EXAMPLES_SHOWN,
     GIFT_KINDS,
@@ -110,12 +109,7 @@ def thought_up(food=FOOD, trinket=TRINKETS, mend=MENDS, themes=THEMES):
     )
 
 
-def answer(text, stopped="done"):
-    return Answer(text, stopped, "end")
-
-
-def idea_maker(conn, *answers, allowance=3.0):
-    budget = Budget(conn, ManualClock(NOW), allowance, PRICES)
+def idea_maker(budget, *answers):
     provider = FakeProvider(*answers, billed=((WRITING_MODEL, Usage(3000, 1500)),))
     return ModelIdeaMaker(Brain(provider, budget), IN_SCRAPWOOD), provider
 
@@ -123,8 +117,8 @@ def idea_maker(conn, *answers, allowance=3.0):
 # --- What it is asked ---------------------------------------------------------------
 
 
-def test_it_asks_the_big_model_once_with_the_ideas_of_the_days_before(conn):
-    making, provider = idea_maker(conn, answer(thought_up()))
+def test_it_asks_the_big_model_once_with_the_ideas_of_the_days_before(budget):
+    making, provider = idea_maker(budget, answered(thought_up()))
     making.ideas(TODAY, [LAST_WEEK])
     [request] = provider.requests
     assert request.model == WRITING_MODEL
@@ -152,8 +146,8 @@ def test_the_instructions_carry_the_town_the_kinds_and_the_limits():
 # --- What it keeps ------------------------------------------------------------------
 
 
-def test_a_good_answer_is_kept_as_the_day_s_ideas(conn):
-    making, _ = idea_maker(conn, answer(thought_up()))
+def test_a_good_answer_is_kept_as_the_day_s_ideas(budget):
+    making, _ = idea_maker(budget, answered(thought_up()))
     ideas = making.ideas(TODAY, [LAST_WEEK])
     assert ideas == GiftIdeas(
         day=TODAY,
@@ -233,14 +227,15 @@ def test_with_too_few_ideas_the_day_has_none(text):
 
 
 @pytest.mark.parametrize(
-    "reply", [answer("not json"), answer("", "refused"), Unreachable()]
+    "reply", [answered("not json"), answered("", "refused"), Unreachable()]
 )
-def test_when_the_model_gives_nothing_usable_there_are_none(conn, reply):
-    making, _ = idea_maker(conn, reply)
+def test_when_the_model_gives_nothing_usable_there_are_none(budget, reply):
+    making, _ = idea_maker(budget, reply)
     assert making.ideas(TODAY, []) is None
 
 
-def test_with_the_allowance_spent_it_is_not_asked(conn):
-    making, provider = idea_maker(conn, allowance=0.0)
+@pytest.mark.allowance(0)
+def test_with_the_allowance_spent_it_is_not_asked(budget):
+    making, provider = idea_maker(budget)
     assert making.ideas(TODAY, []) is None
     assert provider.requests == []

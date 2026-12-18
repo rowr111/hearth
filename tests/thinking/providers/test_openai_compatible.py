@@ -12,7 +12,6 @@ import openai
 import pytest
 from fakes import MODELS
 
-from hearth import storage
 from hearth.resident.identity import Identity
 from hearth.thinking.brain import Brain
 from hearth.thinking.budget import Budget, Usage
@@ -93,10 +92,9 @@ def status_error(cls, status):
 
 
 @pytest.fixture
-def budget(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Budget(conn, ManualClock(NOW), 3.0, MODELS.prices(OPENAI))
-    conn.close()
+def budget(conn):
+    """Today's spending at the OpenAI models' prices."""
+    return Budget(conn, ManualClock(NOW), 3.0, MODELS.prices(OPENAI))
 
 
 # --- The request ------------------------------------------------------------------

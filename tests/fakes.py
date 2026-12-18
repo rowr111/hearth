@@ -7,7 +7,6 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 from hearth.resident.identity import CharacterLine, Identity
@@ -17,8 +16,7 @@ from hearth.site.web import BuiltApp, load_built_app
 from hearth.thinking.budget import Usage
 from hearth.thinking.mind import Decision
 from hearth.thinking.models import load_models
-from hearth.thinking.providers.claude import ClaudeProvider
-from hearth.thinking.providers.request import Answer, Bill, Request
+from hearth.thinking.providers.request import Answer, Bill, Request, Stopped
 from hearth.thinking.screening import Verdict
 from hearth.town.moves import Activity
 from hearth.town.weather import Weather
@@ -65,66 +63,6 @@ class Given:
         return self.notices_at(place)
 
 
-class FakeEndpoint:
-    """One way the client sends requests: it keeps each, and answers with the next of
-    the replies both ways share, raising one that is an exception."""
-
-    def __init__(self, replies: list[Any]) -> None:
-        self.replies = replies
-        self.calls: list[dict[str, Any]] = []
-
-    def create(self, **kwargs: Any) -> Any:
-        self.calls.append(kwargs)
-        reply = self.replies.pop(0)
-        if isinstance(reply, Exception):
-            raise reply
-        return reply
-
-
-class FakeClient:
-    """A model client answering with `replies` in order, through either endpoint."""
-
-    def __init__(self, *replies: Any) -> None:
-        shared = list(replies)
-        self.messages = FakeEndpoint(shared)
-        self.beta = SimpleNamespace(messages=FakeEndpoint(shared))
-
-
-def usage(input_tokens: int = 1000, output_tokens: int = 200, **more: Any) -> Any:
-    """What an answer used: tokens in and out, no cache, and anything else in `more`."""
-    return SimpleNamespace(
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        cache_read_input_tokens=0,
-        cache_creation_input_tokens=0,
-        **more,
-    )
-
-
-def reply(
-    text: str = "Hello.",
-    model: str | None = None,
-    stop_reason: str = "end_turn",
-    thinking: bool = True,
-    **used: Any,
-) -> Any:
-    """A model's answer of `text`, after a thinking block unless not `thinking`."""
-    content = [SimpleNamespace(type="text", text=text)]
-    if thinking:
-        content.insert(0, SimpleNamespace(type="thinking", thinking=""))
-    answer = SimpleNamespace(
-        content=content, stop_reason=stop_reason, usage=usage(**used)
-    )
-    if model is not None:
-        answer.model = model
-    return answer
-
-
-def claude(client: Any) -> ClaudeProvider:
-    """Claude, with its own models, through `client` (a FakeClient)."""
-    return ClaudeProvider(client, WRITING_MODEL, ROUTINE_MODEL)
-
-
 class FakeProvider:
     """A provider answering with `answers` in order (raising exceptions), keeping each
     request and billing each of `billed` before each answer; its models are Claude's."""
@@ -146,6 +84,11 @@ class FakeProvider:
         for model, usage in self.billed:
             bill(model, usage)
         return answer
+
+
+def answered(text: str, stopped: Stopped = "done") -> Answer:
+    """A model's answer of `text`, ended as `stopped`."""
+    return Answer(text, stopped, "end")
 
 
 class FakeSearch:

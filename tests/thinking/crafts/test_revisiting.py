@@ -7,14 +7,12 @@ import random
 from datetime import datetime, timedelta
 
 import pytest
-from fakes import PRICES, ROUTINE_MODEL, FakeClient, claude
 from fakes import RESIDENT as IDENTITY
-from fakes import reply as fake_reply
+from fakes import ROUTINE_MODEL, FakeProvider, answered
 
 from hearth.making.tunes import read_tune
 from hearth.making.works import MUSIC, PAINTING, Work
 from hearth.thinking.brain import Brain
-from hearth.thinking.budget import Budget
 from hearth.thinking.crafts.composing import HOW_TO_PLAY, read_back
 from hearth.thinking.crafts.revisiting import (
     PAINTINGS,
@@ -32,7 +30,6 @@ from hearth.thinking.crafts.revisiting import (
 )
 from hearth.thinking.crafts.workshop import MOST_IMPRESSION_CHARS
 from hearth.thinking.providers.request import Picture
-from hearth.town.clock import ManualClock
 
 AFTERNOON = datetime(2026, 12, 3, 14).astimezone()
 RAIN_TUNE = "sound bell\ntempo 92\nmelody E5:1 G5:1 A5:2"
@@ -145,45 +142,38 @@ def test_an_impression_that_cannot_be_read_is_none(text):
     assert parse_taking_in(text) is None
 
 
-def make(conn, client, allowance=3.0):
-    budget = Budget(conn, ManualClock(AFTERNOON), allowance, PRICES)
-    revisiter = ModelRevisiter(
-        Brain(claude(client), budget), IDENTITY, rng=random.Random(1)
-    )
-    return revisiter, budget
+def make(budget, *answers):
+    provider = FakeProvider(*answers)
+    brain = Brain(provider, budget)
+    return ModelRevisiter(brain, IDENTITY, rng=random.Random(1)), provider
 
 
-def test_the_small_model_chooses_from_the_works_in_a_new_order(conn):
-    client = FakeClient(fake_reply(json.dumps({"number": 1}), model=ROUTINE_MODEL))
-    revisiter, budget = make(conn, client)
+def test_the_small_model_chooses_from_the_works_in_a_new_order(budget):
+    revisiter, provider = make(budget, answered(json.dumps({"number": 1})))
     chosen = revisiter.choose(choosing(works=(HUSH, RAIN, NOON)))
-    [call] = client.messages.calls
-    assert call["model"] == ROUTINE_MODEL
-    assert call["output_config"]["format"]["schema"]["required"] == ["number"]
+    [request] = provider.requests
+    assert request.model == ROUTINE_MODEL
+    assert request.schema["required"] == ["number"]
     # Its answer is read against the works in the order it was shown them.
-    prompt = call["messages"][0]["content"]
-    prompt = prompt if isinstance(prompt, str) else prompt[-1]["text"]
-    first = next(line for line in prompt.splitlines() if line.startswith("1. "))
+    lines = request.prompt.splitlines()
+    first = next(line for line in lines if line.startswith("1. "))
     assert first.startswith(f'1. "{chosen.title}"')
-    assert budget.calls_today() == 1
 
 
-def test_the_small_model_takes_a_painting_in_as_its_picture(conn):
+def test_the_small_model_takes_a_painting_in_as_its_picture(budget):
     said = json.dumps({"impression": "Too bright."})
-    client = FakeClient(fake_reply(said, model=ROUTINE_MODEL))
-    revisiter, _ = make(conn, client)
+    revisiter, provider = make(budget, answered(said))
     assert revisiter.take_in(taking_in(NOON)) == "Too bright."
-    [call] = client.messages.calls
-    [image, _] = call["messages"][0]["content"]
-    assert image["type"] == "image"
+    [request] = provider.requests
+    assert request.image == Picture(b"the picture", "image/webp")
 
 
-def test_nothing_is_chosen_once_the_allowance_is_spent(conn):
-    client = FakeClient()
-    revisiter, _ = make(conn, client, allowance=0)
+@pytest.mark.allowance(0)
+def test_nothing_is_chosen_once_the_allowance_is_spent(budget):
+    revisiter, provider = make(budget)
     assert revisiter.choose(choosing()) is None
     assert revisiter.take_in(taking_in()) is None
-    assert client.messages.calls == []
+    assert provider.requests == []
 
 
 def test_the_scripted_revisiter_takes_the_first_and_sits_with_it():

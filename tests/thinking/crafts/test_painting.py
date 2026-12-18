@@ -1,20 +1,18 @@
 """Painting at the workshop's easel with the big model (see thinking.crafts.painting):
 what it is shown, painting, stepping back to look at it, and reading the answers."""
 
-import base64
 import json
 from dataclasses import replace
 from datetime import datetime
 
 import pytest
-from fakes import PRICES, WRITING_MODEL, FakeClient, claude
 from fakes import RESIDENT as IDENTITY
-from fakes import reply as fake_reply
+from fakes import WRITING_MODEL, FakeProvider, answered
 
 from hearth.making.paintings import MOST_SUBJECT_CHARS, Unread, painted, read_painting
 from hearth.making.works import MOST_TITLE_CHARS, PAINTING, Work
 from hearth.thinking.brain import Brain
-from hearth.thinking.budget import WRITING_SHARE, Budget, Usage
+from hearth.thinking.budget import WRITING_SHARE, Usage
 from hearth.thinking.crafts.painting import (
     HANGING,
     SCRIPTED,
@@ -30,7 +28,7 @@ from hearth.thinking.crafts.painting import (
 )
 from hearth.thinking.crafts.workshop import MOST_IMPRESSION_CHARS, LookedBack
 from hearth.thinking.prompts import AtWork
-from hearth.town.clock import ManualClock
+from hearth.thinking.providers.request import Picture
 
 AFTERNOON = datetime(2026, 12, 2, 15).astimezone()
 TEXT = "background #e9eef2\n# the sun\ncircle 760 220 80 fill #f2c14e"
@@ -69,9 +67,9 @@ def looking():
     return LookContext(PAINTED, painting, unread, painted(painting))
 
 
-def make(conn, client, allowance=3.0):
-    budget = Budget(conn, ManualClock(AFTERNOON), allowance, PRICES)
-    return ModelPainter(Brain(claude(client), budget), IDENTITY), budget
+def make(budget, *answers):
+    provider = FakeProvider(*answers)
+    return ModelPainter(Brain(provider, budget), IDENTITY), provider
 
 
 def test_it_is_told_to_keep_to_a_gentle_town():
@@ -134,7 +132,7 @@ def test_looking_shows_its_lines_numbered_and_those_that_could_not_be_painted():
     assert '- "triangle 1 2 3": "triangle" is not a shape' in prompt
 
 
-def test_the_big_model_paints_then_looks_at_the_picture(conn):
+def test_the_big_model_paints_then_looks_at_the_picture(budget):
     made = json.dumps(
         {"form": "a sketch", "title": "Noon", "subject": "the sun", "painting": TEXT}
     )
@@ -148,38 +146,30 @@ def test_the_big_model_paints_then_looks_at_the_picture(conn):
             "take_down": 0,
         }
     )
-    client = FakeClient(
-        fake_reply(made, model=WRITING_MODEL), fake_reply(looked, model=WRITING_MODEL)
-    )
-    painter, budget = make(conn, client)
+    painter, provider = make(budget, answered(made), answered(looked))
     assert painter.paint(context()) == Painted("a sketch", "Noon", "the sun", TEXT)
     look = looking()
     assert painter.look(look) == LookedBack(
         "Too plain.", "Noon Sun", {1: ""}, "", show=True
     )
-    paint_call, look_call = client.beta.messages.calls
-    for call in (paint_call, look_call):
-        assert call["model"] == WRITING_MODEL
-        assert call["output_config"]["effort"] == "medium"
-    assert paint_call["output_config"]["format"]["schema"]["required"] == [
+    paint, looked_at = provider.requests
+    for request in provider.requests:
+        assert (request.model, request.effort) == (WRITING_MODEL, "medium")
+    assert paint.schema["required"] == [
         "form",
         "title",
         "subject",
         "painting",
         "about",
     ]
-    # It sees the picture, before what it is told of it.
-    picture, said = look_call["messages"][0]["content"]
-    assert picture["type"] == "image"
-    assert picture["source"]["media_type"] == "image/webp"
-    assert base64.b64decode(picture["source"]["data"]) == look.picture
-    assert said["text"].startswith("The picture is your painting")
-    assert budget.calls_today() == 2
+    # It sees the picture, with what it is told of it.
+    assert looked_at.image == Picture(look.picture, "image/webp")
+    assert looked_at.prompt.startswith("The picture is your painting")
 
 
-def test_it_does_not_paint_once_the_big_model_is_past_its_share(conn):
-    client = FakeClient()
-    painter, budget = make(conn, client, allowance=1.0)
+@pytest.mark.allowance(1.0)
+def test_it_does_not_paint_once_the_big_model_is_past_its_share(budget):
+    painter, provider = make(budget)
     assert painter.can_paint()
     # Spending most of the day on the big model leaves the small one room, but not
     # for painting.
@@ -187,7 +177,7 @@ def test_it_does_not_paint_once_the_big_model_is_past_its_share(conn):
         budget.record(WRITING_MODEL, Usage(100_000, 10_000))
     assert not painter.can_paint()
     assert painter.paint(context()) is None
-    assert client.messages.calls == client.beta.messages.calls == []
+    assert provider.requests == []
 
 
 @pytest.mark.parametrize(

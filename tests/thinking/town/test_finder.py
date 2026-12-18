@@ -7,12 +7,12 @@ from dataclasses import replace
 from datetime import datetime
 
 import pytest
-from fakes import PRICES, RESIDENT, ROUTINE_MODEL, FakeProvider
+from fakes import RESIDENT, ROUTINE_MODEL, FakeProvider, answered
 
 from hearth.thinking.brain import Brain
-from hearth.thinking.budget import Budget, Usage
+from hearth.thinking.budget import Usage
 from hearth.thinking.prompts import Surroundings
-from hearth.thinking.providers.request import Answer, Unreachable
+from hearth.thinking.providers.request import Unreachable
 from hearth.thinking.town.finder import (
     BROKEN_FIND_SCHEMA,
     FIND_SCHEMA,
@@ -25,7 +25,6 @@ from hearth.thinking.town.finder import (
     parse_find,
 )
 from hearth.thinking.town.made_up import MAX_NAME_WORDS, MAX_WORDS, MAX_WRONG_WORDS
-from hearth.town.clock import ManualClock
 from hearth.town.finds import Find, Finds
 
 NOW = datetime(2026, 11, 29, 14).astimezone()
@@ -52,12 +51,7 @@ def made(name="a blue feather", rest="caught in the reeds"):
     return json.dumps({"name": name, "rest": rest})
 
 
-def answer(text, stopped="done"):
-    return Answer(text, stopped, "end")
-
-
-def finder(conn, *answers, allowance=3.0):
-    budget = Budget(conn, ManualClock(NOW), allowance, PRICES)
+def finder(conn, budget, *answers):
     provider = FakeProvider(*answers, billed=((ROUTINE_MODEL, Usage(500, 50)),))
     return ModelFinder(
         Brain(provider, budget), RESIDENT, Finds(conn, [PEBBLE])
@@ -67,8 +61,8 @@ def finder(conn, *answers, allowance=3.0):
 # --- What it is asked ---------------------------------------------------------------
 
 
-def test_it_asks_the_small_model_for_the_kind_chosen_where_it_is(conn):
-    finding, provider = finder(conn, answer(made()))
+def test_it_asks_the_small_model_for_the_kind_chosen_where_it_is(conn, budget):
+    finding, provider = finder(conn, budget, answered(made()))
     finding.find(CONTEXT, random.Random(1))
     [request] = provider.requests
     assert request.model == ROUTINE_MODEL
@@ -110,8 +104,8 @@ def test_the_instructions_keep_finds_small_safe_and_short():
 # --- What comes back ----------------------------------------------------------------
 
 
-def test_a_good_answer_is_a_made_up_find_of_the_kind_and_place(conn):
-    finding, _ = finder(conn, answer(made()))
+def test_a_good_answer_is_a_made_up_find_of_the_kind_and_place(conn, budget):
+    finding, _ = finder(conn, budget, answered(made()))
     found = finding.find(CONTEXT, random.Random(1))
     assert found == (
         Find(
@@ -173,15 +167,16 @@ def test_the_name_and_the_rest_are_joined_into_one_line(rest, line):
 
 @pytest.mark.parametrize(
     "reply",
-    [answer(made(name="feather")), answer("", "refused"), Unreachable()],
+    [answered(made(name="feather")), answered("", "refused"), Unreachable()],
 )
-def test_when_the_model_gives_nothing_usable_a_listed_one_is_found(conn, reply):
-    finding, _ = finder(conn, reply)
+def test_when_the_model_gives_nothing_usable_a_listed_one_is_found(conn, budget, reply):
+    finding, _ = finder(conn, budget, reply)
     assert finding.find(CONTEXT, random.Random(1)) == (PEBBLE, False)
 
 
-def test_with_the_allowance_spent_a_listed_one_is_found_without_asking(conn):
-    finding, provider = finder(conn, allowance=0.0)
+@pytest.mark.allowance(0)
+def test_with_the_allowance_spent_a_listed_one_is_found_without_asking(conn, budget):
+    finding, provider = finder(conn, budget)
     assert finding.find(CONTEXT, random.Random(1)) == (PEBBLE, False)
     assert provider.requests == []
 
@@ -204,8 +199,8 @@ def made_broken(wrong="its hinge is loose", rest="in the reeds"):
     return json.dumps({"name": "a tin box", "rest": rest, "wrong": wrong})
 
 
-def test_asked_for_something_broken_it_is_told_to_say_what_is_wrong(conn):
-    finding, provider = finder(conn, answer(made_broken()))
+def test_asked_for_something_broken_it_is_told_to_say_what_is_wrong(conn, budget):
+    finding, provider = finder(conn, budget, answered(made_broken()))
     finding.find(BROKEN, random.Random(1))
     [request] = provider.requests
     assert request.schema == BROKEN_FIND_SCHEMA
@@ -219,8 +214,8 @@ def test_asked_for_something_broken_it_is_told_to_say_what_is_wrong(conn):
     assert f"at most {MAX_WRONG_WORDS} words" in system
 
 
-def test_a_broken_find_comes_back_with_what_is_wrong_with_it(conn):
-    finding, _ = finder(conn, answer(made_broken(" its hinge is loose. ")))
+def test_a_broken_find_comes_back_with_what_is_wrong_with_it(conn, budget):
+    finding, _ = finder(conn, budget, answered(made_broken(" its hinge is loose. ")))
     found, made_up = finding.find(BROKEN, random.Random(1))
     assert (found.name, found.wrong, made_up) == (
         "a tin box",

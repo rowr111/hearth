@@ -6,13 +6,12 @@ from dataclasses import replace
 from datetime import datetime
 
 import pytest
-from fakes import PRICES, RESIDENT, ROUTINE_MODEL, FakeProvider
+from fakes import RESIDENT, ROUTINE_MODEL, FakeProvider, answered
 
-from hearth import storage
 from hearth.thinking.brain import Brain
-from hearth.thinking.budget import Budget, Usage
+from hearth.thinking.budget import Usage
 from hearth.thinking.prompts import Surroundings
-from hearth.thinking.providers.request import Answer, Unreachable
+from hearth.thinking.providers.request import Unreachable
 from hearth.thinking.town.happener import (
     HAPPENING_SCHEMA,
     HappeningContext,
@@ -23,7 +22,6 @@ from hearth.thinking.town.happener import (
     parse_happening,
 )
 from hearth.thinking.town.made_up import MAX_WORDS
-from hearth.town.clock import ManualClock
 from hearth.town.happenings import MEMORY, SIZES, Happening
 from hearth.town.moves import NEEDS
 
@@ -58,17 +56,6 @@ def made(text="a fox ran past the shed", needs=None, size="small", memorable=Fal
     )
 
 
-def answer(text, stopped="done"):
-    return Answer(text, stopped, "end")
-
-
-@pytest.fixture
-def budget(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Budget(conn, ManualClock(NOW), 3.0, PRICES)
-    conn.close()
-
-
 def happener(budget, *answers):
     provider = FakeProvider(*answers, billed=((ROUTINE_MODEL, Usage(500, 50)),))
     return ModelHappener(Brain(provider, budget), RESIDENT, LISTED), provider
@@ -78,7 +65,7 @@ def happener(budget, *answers):
 
 
 def test_it_asks_the_small_model_with_where_it_is_and_how_things_stand(budget):
-    making, provider = happener(budget, answer(made()))
+    making, provider = happener(budget, answered(made()))
     making.happen(CONTEXT, random.Random(1))
     [request] = provider.requests
     assert request.model == ROUTINE_MODEL
@@ -132,7 +119,7 @@ def test_a_good_answer_is_the_happening_and_is_paid_for(budget):
         "noticeable",
         True,
     )
-    making, _ = happener(budget, answer(reply))
+    making, _ = happener(budget, answered(reply))
     happening = making.happen(CONTEXT, random.Random(1))
     size = SIZES["noticeable"]
     assert happening == Happening(
@@ -178,9 +165,9 @@ def test_the_full_stop_and_spare_space_are_taken_off():
 @pytest.mark.parametrize(
     "reply",
     [
-        answer(made(needs=[])),  # does not hold up
-        answer("", "refused"),
-        answer("", "cut short"),
+        answered(made(needs=[])),  # does not hold up
+        answered("", "refused"),
+        answered("", "cut short"),
         Unreachable(),
     ],
 )
@@ -189,8 +176,8 @@ def test_when_the_model_gives_nothing_usable_a_listed_one_happens(budget, reply)
     assert making.happen(CONTEXT, random.Random(1)) == LISTED[0]
 
 
+@pytest.mark.allowance(0)
 def test_with_the_allowance_spent_a_listed_one_happens_without_asking(budget):
-    budget.allowance_usd = 0.0
     making, provider = happener(budget)
     assert making.happen(CONTEXT, random.Random(1)) == LISTED[0]
     assert provider.requests == []

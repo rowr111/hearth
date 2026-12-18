@@ -7,14 +7,13 @@ from dataclasses import replace
 from datetime import datetime
 
 import pytest
-from fakes import PRICES, WRITING_MODEL, FakeClient, claude
 from fakes import RESIDENT as IDENTITY
-from fakes import reply as fake_reply
+from fakes import WRITING_MODEL, FakeProvider, answered
 
 from hearth.making.tunes import IN_JUKEBOX, MOST_REWORKINGS, read_tune
 from hearth.making.works import MOST_TITLE_CHARS, MUSIC, Work
 from hearth.thinking.brain import Brain
-from hearth.thinking.budget import WRITING_SHARE, Budget, Usage
+from hearth.thinking.budget import WRITING_SHARE, Usage
 from hearth.thinking.crafts.composing import (
     JUKEBOX,
     SCRIPTED,
@@ -30,7 +29,6 @@ from hearth.thinking.crafts.composing import (
 )
 from hearth.thinking.crafts.workshop import LookedBack
 from hearth.thinking.prompts import AtWork
-from hearth.town.clock import ManualClock
 
 AFTERNOON = datetime(2026, 12, 3, 15).astimezone()
 TEXT = "sound bell\ntempo 92\n# rising\nmelody E5:1 G5:1 A5:2\nunder [C3 G3]:4"
@@ -67,9 +65,9 @@ def listening():
     return ListenContext(COMPOSED, tune, unread, tune.describe())
 
 
-def make(conn, client, allowance=3.0):
-    budget = Budget(conn, ManualClock(AFTERNOON), allowance, PRICES)
-    return ModelComposer(Brain(claude(client), budget), IDENTITY), budget
+def make(budget, *answers):
+    provider = FakeProvider(*answers)
+    return ModelComposer(Brain(provider, budget), IDENTITY), provider
 
 
 def test_it_is_told_how_to_play_and_to_keep_to_a_gentle_town():
@@ -195,7 +193,7 @@ def test_a_reworking_of_a_tune_in_the_jukebox_is_told_it_takes_its_place():
     )
 
 
-def test_the_big_model_composes_then_goes_back_over_it(conn):
+def test_the_big_model_composes_then_goes_back_over_it(budget):
     made = json.dumps({"form": "a lullaby", "title": "Rain", "tune": TEXT, "rework": 0})
     listened = json.dumps(
         {
@@ -207,27 +205,22 @@ def test_the_big_model_composes_then_goes_back_over_it(conn):
             "take_out": 3,
         }
     )
-    client = FakeClient(
-        fake_reply(made, model=WRITING_MODEL),
-        fake_reply(listened, model=WRITING_MODEL),
-    )
-    composer, budget = make(conn, client)
+    composer, provider = make(budget, answered(made), answered(listened))
     assert composer.compose(context()) == COMPOSED
     assert composer.listen(listening()) == LookedBack(
         "Too short.", "Rain on the Roof", {1: ""}, "melody G4:4", True, 3
     )
-    compose_call, listen_call = client.beta.messages.calls
-    for call in (compose_call, listen_call):
-        assert call["model"] == WRITING_MODEL
-        assert call["output_config"]["effort"] == "medium"
-    assert compose_call["output_config"]["format"]["schema"]["required"] == [
+    compose, listen = provider.requests
+    for request in provider.requests:
+        assert (request.model, request.effort) == (WRITING_MODEL, "medium")
+    assert compose.schema["required"] == [
         "form",
         "title",
         "tune",
         "rework",
         "about",
     ]
-    assert listen_call["output_config"]["format"]["schema"]["required"] == [
+    assert listen.schema["required"] == [
         "impression",
         "title",
         "changes",
@@ -235,18 +228,17 @@ def test_the_big_model_composes_then_goes_back_over_it(conn):
         "jukebox",
         "take_out",
     ]
-    assert budget.calls_today() == 2
 
 
-def test_it_does_not_play_once_the_big_model_is_past_its_share(conn):
-    client = FakeClient()
-    composer, budget = make(conn, client, allowance=1.0)
+@pytest.mark.allowance(1.0)
+def test_it_does_not_play_once_the_big_model_is_past_its_share(budget):
+    composer, provider = make(budget)
     assert composer.can_play()
     while budget.spent_today() < WRITING_SHARE:
         budget.record(WRITING_MODEL, Usage(100_000, 10_000))
     assert not composer.can_play()
     assert composer.compose(context()) is None
-    assert client.messages.calls == client.beta.messages.calls == []
+    assert provider.requests == []
 
 
 @pytest.mark.parametrize(

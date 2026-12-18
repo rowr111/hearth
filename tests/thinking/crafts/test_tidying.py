@@ -5,13 +5,11 @@ import json
 from datetime import datetime
 
 import pytest
-from fakes import PRICES, ROUTINE_MODEL, FakeClient, claude
 from fakes import RESIDENT as IDENTITY
-from fakes import reply as fake_reply
+from fakes import ROUTINE_MODEL, FakeProvider, answered
 
 from hearth.making.cabinet import MOST_FOLDER_CHARS, MOST_IN_FOLDER, MOST_TOP_FOLDERS
 from hearth.thinking.brain import Brain
-from hearth.thinking.budget import Budget
 from hearth.thinking.crafts.tidying import (
     Filing,
     ModelTidier,
@@ -24,7 +22,6 @@ from hearth.thinking.crafts.tidying import (
     tidy_prompt,
     tidy_system_prompt,
 )
-from hearth.town.clock import ManualClock
 
 AFTERNOON = datetime(2026, 12, 3, 14).astimezone()
 RAIN = TidyPiece("Rain", "a poem", 1, None, None, "It fell all night.")
@@ -121,28 +118,25 @@ def test_an_answer_that_cannot_be_read_makes_no_moves(text):
     assert parse_tidy(text, 3) is None
 
 
-def make(conn, client, allowance=3.0):
-    budget = Budget(conn, ManualClock(AFTERNOON), allowance, PRICES)
-    return ModelTidier(Brain(claude(client), budget), IDENTITY), budget
+def make(budget, *answers):
+    provider = FakeProvider(*answers)
+    return ModelTidier(Brain(provider, budget), IDENTITY), provider
 
 
-def test_the_small_model_tidies_with_a_fixed_answer_shape(conn):
+def test_the_small_model_tidies_with_a_fixed_answer_shape(budget):
     moves = answer(file=[{"piece": 1, "folder": "Rain", "inside": ""}])
-    client = FakeClient(fake_reply(moves, model=ROUTINE_MODEL))
-    tidier, budget = make(conn, client)
+    tidier, provider = make(budget, answered(moves))
     assert tidier.tidy(context()) == Tidy((), (Filing(1, "Rain", None),), ())
-    [call] = client.messages.calls
-    assert call["model"] == ROUTINE_MODEL
-    schema = call["output_config"]["format"]["schema"]
-    assert schema["required"] == ["file", "rename", "take_out"]
-    assert budget.calls_today() == 1
+    [request] = provider.requests
+    assert request.model == ROUTINE_MODEL
+    assert request.schema["required"] == ["file", "rename", "take_out"]
 
 
-def test_nothing_is_tidied_once_the_allowance_is_spent(conn):
-    client = FakeClient()
-    tidier, _ = make(conn, client, allowance=0)
+@pytest.mark.allowance(0)
+def test_nothing_is_tidied_once_the_allowance_is_spent(budget):
+    tidier, provider = make(budget)
     assert tidier.tidy(context()) is None
-    assert client.messages.calls == []
+    assert provider.requests == []
 
 
 def test_the_scripted_tidier_makes_no_moves():

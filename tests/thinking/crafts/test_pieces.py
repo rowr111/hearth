@@ -6,15 +6,13 @@ import json
 from datetime import datetime, timedelta
 
 import pytest
-from fakes import PRICES, WRITING_MODEL, FakeClient, claude
 from fakes import RESIDENT as IDENTITY
-from fakes import reply as fake_reply
+from fakes import WRITING_MODEL, FakeProvider, answered
 
 from hearth.making.works import MOST_OPEN, WRITING, Serial, Work
 from hearth.remembering.memory import FeedEntry
 from hearth.resident.crafts import PracticeNote
 from hearth.thinking.brain import Brain
-from hearth.thinking.budget import Budget
 from hearth.thinking.crafts.pieces import (
     PIECE_SCHEMA,
     OpenSerial,
@@ -26,7 +24,6 @@ from hearth.thinking.crafts.pieces import (
 )
 from hearth.thinking.prompts import AtWork
 from hearth.thinking.writer import ModelWriter, ScriptedWriter
-from hearth.town.clock import ManualClock
 
 EVENING = datetime(2026, 11, 27, 21).astimezone()
 
@@ -204,30 +201,23 @@ def test_the_scripted_writer_writes_something_not_written_lately():
     assert second.title != first.title
 
 
-def test_the_big_model_writes_with_a_fixed_answer_shape(conn):
-    client = FakeClient(
-        fake_reply(
-            answer(serial="4", so_far="On it goes."),
-            WRITING_MODEL,
-            "end_turn",
-            input_tokens=2000,
-            output_tokens=600,
-        )
-    )
-    budget = Budget(conn, ManualClock(EVENING), 3.0, PRICES)
-    writer = ModelWriter(Brain(claude(client), budget), IDENTITY)
+def make(budget, *answers):
+    provider = FakeProvider(*answers)
+    return ModelWriter(Brain(provider, budget), IDENTITY), provider
+
+
+def test_the_big_model_writes_with_a_fixed_answer_shape(budget):
+    writer, provider = make(budget, answered(answer(serial="4", so_far="On it goes.")))
     piece = writer.write_piece(context(serials=[OpenSerial(LANTERN, None)]))
     assert piece is not None
     assert (piece.serial, piece.so_far) == (4, "On it goes.")
-    # The big model, as it writes, through the beta endpoint (see providers.claude).
-    [call] = client.beta.messages.calls
-    assert call["model"] == WRITING_MODEL
-    assert call["output_config"]["format"]["schema"] == PIECE_SCHEMA
+    [request] = provider.requests
+    assert request.model == WRITING_MODEL
+    assert request.schema == PIECE_SCHEMA
 
 
-def test_nothing_is_written_when_the_allowance_is_spent(conn):
-    client = FakeClient()
-    budget = Budget(conn, ManualClock(EVENING), 0, PRICES)
-    writer = ModelWriter(Brain(claude(client), budget), IDENTITY)
+@pytest.mark.allowance(0)
+def test_nothing_is_written_when_the_allowance_is_spent(budget):
+    writer, provider = make(budget)
     assert writer.write_piece(context()) is None
-    assert client.messages.calls == client.beta.messages.calls == []
+    assert provider.requests == []

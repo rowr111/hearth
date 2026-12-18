@@ -1,21 +1,17 @@
-"""The writers, with a fake client: these tests never call the real API."""
+"""The writers, with a fake provider: these tests never call the real API."""
 
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 
-import anthropic
-import httpx2
 import pytest
+from fakes import RESIDENT as IDENTITY
 from fakes import (
-    PRICES,
     RESIDENT_LINES,
     ROUTINE_MODEL,
     WRITING_MODEL,
-    FakeClient,
-    claude,
+    FakeProvider,
+    answered,
 )
-from fakes import RESIDENT as IDENTITY
-from fakes import reply as fake_reply
 
 from hearth.mail.board import Pin
 from hearth.mail.letters import Letter
@@ -26,8 +22,8 @@ from hearth.resident.character import Character, ProposedLine
 from hearth.resident.crafts import MAX_NOTE_CHARS, PracticeNote
 from hearth.resident.needs import Needs
 from hearth.thinking.brain import Brain
-from hearth.thinking.budget import Budget, Usage
-from hearth.thinking.providers.claude import FALLBACK_BETA
+from hearth.thinking.budget import Usage
+from hearth.thinking.providers.request import Unreachable
 from hearth.thinking.writer import (
     NOTE_WORDS,
     DiaryContext,
@@ -48,11 +44,10 @@ from hearth.thinking.writer import (
     pin_system_prompt,
     practice_prompt,
 )
-from hearth.town.clock import ManualClock, day_of, day_text
+from hearth.town.clock import day_of, day_text
 from hearth.town.moves import NEEDS
 
 EVENING = datetime(2026, 11, 27, 21).astimezone()
-REQUEST = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
 
 
 def feed(minutes_ago, kind, text):
@@ -74,13 +69,10 @@ CONTEXT = DiaryContext(
 )
 
 
-def reply(text, model=WRITING_MODEL, stop_reason="end_turn"):
-    return fake_reply(text, model, stop_reason, input_tokens=2000, output_tokens=600)
-
-
-def make(conn, client, allowance=3.0):
-    budget = Budget(conn, ManualClock(EVENING), allowance, PRICES)
-    return ModelWriter(Brain(claude(client), budget), IDENTITY), budget
+def make(budget, *answers, character=None):
+    provider = FakeProvider(*answers)
+    brain = Brain(provider, budget)
+    return ModelWriter(brain, IDENTITY, character=character), provider
 
 
 # --- The scripted writer ----------------------------------------------------------
@@ -117,64 +109,40 @@ def needs_with(**levels):
 # --- The Claude writer ------------------------------------------------------------
 
 
-def test_opus_writes_with_anthropic_s_fallback_turned_on(conn):
-    client = FakeClient(reply("  Today I tinkered.  "))
-    writer, budget = make(conn, client)
+def test_opus_writes_the_diary(budget):
+    writer, provider = make(budget, answered("  Today I tinkered.  "))
     assert writer.write_diary(CONTEXT) == "Today I tinkered."
-    [call] = client.beta.messages.calls
-    assert call["model"] == WRITING_MODEL
-    assert call["betas"] == [FALLBACK_BETA]
-    assert call["fallbacks"] == "default"
-    assert "temperature" not in call
-    assert budget.calls_today() == 1
+    [request] = provider.requests
+    assert request.model == WRITING_MODEL
 
 
-def test_haiku_writes_once_opus_is_over_its_share(conn):
-    client = FakeClient(reply("Short entry.", model=ROUTINE_MODEL))
-    writer, budget = make(conn, client, allowance=1.0)
+@pytest.mark.allowance(1.0)
+def test_haiku_writes_once_opus_is_over_its_share(budget):
+    writer, provider = make(budget, answered("Short entry."))
     budget.record(
         ROUTINE_MODEL, Usage(input_tokens=8_000_000, output_tokens=0)
     )  # $0.80
     assert writer.write_diary(CONTEXT) == "Short entry."
-    [call] = client.messages.calls
-    assert call["model"] == ROUTINE_MODEL
-    assert client.beta.messages.calls == []
+    [request] = provider.requests
+    assert request.model == ROUTINE_MODEL
 
 
-def test_nothing_is_written_when_the_allowance_is_spent(conn):
-    client = FakeClient()
-    writer, _ = make(conn, client, allowance=0)
+@pytest.mark.allowance(0)
+def test_nothing_is_written_when_the_allowance_is_spent(budget):
+    writer, provider = make(budget)
     assert writer.write_diary(CONTEXT) is None
-    assert client.messages.calls == client.beta.messages.calls == []
+    assert provider.requests == []
 
 
-def test_an_entry_served_by_an_unknown_fallback_model_is_still_paid_for(conn):
-    writer, budget = make(conn, FakeClient(reply("Entry.", model="claude-other-1")))
-    assert writer.write_diary(CONTEXT) == "Entry."
-    assert budget.spent_today() > 0
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        anthropic.RateLimitError(
-            "busy", response=httpx2.Response(429, request=REQUEST), body=None
-        ),
-        anthropic.APIConnectionError(request=REQUEST),
-    ],
-)
-def test_api_failures_mean_no_entry(conn, error):
-    # Twice, as it is asked again.
-    writer, budget = make(conn, FakeClient(error, error))
+def test_api_failures_mean_no_entry(budget):
+    writer, _ = make(budget, Unreachable())
     assert writer.write_diary(CONTEXT) is None
-    assert budget.calls_today() == 0
 
 
-@pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens"])
-def test_an_entry_that_stops_early_is_not_kept(conn, stop_reason):
-    writer, budget = make(conn, FakeClient(reply("Half an", stop_reason=stop_reason)))
+@pytest.mark.parametrize("stopped", ["refused", "cut short"])
+def test_an_entry_that_stops_early_is_not_kept(budget, stopped):
+    writer, _ = make(budget, answered("Half an", stopped))
     assert writer.write_diary(CONTEXT) is None
-    assert budget.calls_today() == 1
 
 
 # --- The prompts ------------------------------------------------------------------
@@ -229,18 +197,15 @@ def test_the_scripted_writer_writes_a_short_thank_you():
     )
 
 
-def test_opus_writes_letters_too(conn):
-    client = FakeClient(
-        reply('{"write_back": true, "text": "Dear Keeper, the thyme. Juniper"}')
-    )
-    writer, budget = make(conn, client)
+def test_opus_writes_letters_too(budget):
+    answer = '{"write_back": true, "text": "Dear Keeper, the thyme. Juniper"}'
+    writer, provider = make(budget, answered(answer))
     assert writer.write_letter(LETTER_CONTEXT) == LetterText(
         "Dear Keeper, the thyme. Juniper"
     )
-    [call] = client.beta.messages.calls
-    assert call["model"] == WRITING_MODEL
-    assert "I planted some thyme for you." in call["messages"][0]["content"]
-    assert budget.calls_today() == 1
+    [request] = provider.requests
+    assert request.model == WRITING_MODEL
+    assert "I planted some thyme for you." in request.prompt
 
 
 @pytest.mark.parametrize(
@@ -323,32 +288,23 @@ def test_the_scripted_writer_pins_something_not_already_up():
     assert second.text != first.text
 
 
-def test_haiku_writes_pins_with_a_fixed_answer_shape(conn):
-    client = FakeClient(
-        reply(
-            '{"kind": "question", "text": " Why do snails like rain? "}',
-            model=ROUTINE_MODEL,
-        )
-    )
-    writer, budget = make(conn, client)
+def test_haiku_writes_pins_with_a_fixed_answer_shape(budget):
+    answer = '{"kind": "question", "text": " Why do snails like rain? "}'
+    writer, provider = make(budget, answered(answer))
     assert writer.write_pin(pin_context()) == PinText(
         "question", "Why do snails like rain?"
     )
-    [call] = client.messages.calls
-    assert call["model"] == ROUTINE_MODEL
-    assert call["output_config"]["format"]["schema"]["properties"]["kind"]["enum"] == [
-        "wish",
-        "question",
-    ]
-    assert "the Keeper" in call["system"]
-    assert budget.calls_today() == 1
+    [request] = provider.requests
+    assert request.model == ROUTINE_MODEL
+    assert request.schema["properties"]["kind"]["enum"] == ["wish", "question"]
+    assert "the Keeper" in request.system
 
 
-def test_no_pin_when_the_allowance_is_spent(conn):
-    client = FakeClient()
-    writer, _ = make(conn, client, allowance=0)
+@pytest.mark.allowance(0)
+def test_no_pin_when_the_allowance_is_spent(budget):
+    writer, provider = make(budget)
     assert writer.write_pin(pin_context()) is None
-    assert client.messages.calls == []
+    assert provider.requests == []
 
 
 @pytest.mark.parametrize(
@@ -379,25 +335,24 @@ def test_the_pin_system_prompt_sets_limits():
         assert word not in text.lower()
 
 
-def test_its_lines_reach_everything_it_writes(conn):
+def test_its_lines_reach_everything_it_writes(conn, budget):
     character = Character(conn, IDENTITY)
     character.seed(RESIDENT_LINES, EVENING - timedelta(days=1))
     line = ProposedLine("I hum when I am busy.", "hummed all day long")
     character.revise([line], [], ["I hummed all day long."], EVENING)
-    client = FakeClient(
-        reply("An entry."),
-        reply('{"write_back": true, "text": "A letter."}'),
-        reply('{"kind": "wish", "text": "I wish for a pond."}', model=ROUTINE_MODEL),
+    writer, provider = make(
+        budget,
+        answered("An entry."),
+        answered('{"write_back": true, "text": "A letter."}'),
+        answered('{"kind": "wish", "text": "I wish for a pond."}'),
+        character=character,
     )
-    budget = Budget(conn, ManualClock(EVENING), 3.0, PRICES)
-    writer = ModelWriter(Brain(claude(client), budget), IDENTITY, character=character)
     writer.write_diary(CONTEXT)
     writer.write_letter(LETTER_CONTEXT)
     writer.write_pin(pin_context())
-    calls = client.beta.messages.calls + client.messages.calls
-    assert len(calls) == 3
-    for call in calls:
-        assert "- Juniper mends things.\n- I hum when I am busy." in call["system"]
+    assert len(provider.requests) == 3
+    for request in provider.requests:
+        assert "- Juniper mends things.\n- I hum when I am busy." in request.system
 
 
 def test_the_diary_prompt_holds_the_last_few_days_and_the_notes_it_left():
@@ -548,27 +503,25 @@ def test_the_scripted_writer_notes_a_first_go_and_later_ones():
     )
 
 
-def test_haiku_writes_practice_notes_in_plain_text(conn):
-    client = FakeClient(reply("  The spring held this time.  ", model=ROUTINE_MODEL))
-    writer, budget = make(conn, client)
+def test_haiku_writes_practice_notes_in_plain_text(budget):
+    writer, provider = make(budget, answered("  The spring held this time.  "))
     assert (
         writer.write_practice_note(practice_context()) == "The spring held this time."
     )
-    [call] = client.messages.calls
-    assert call["model"] == ROUTINE_MODEL
-    assert "format" not in call["output_config"]
-    assert "short note" in call["system"]
+    [request] = provider.requests
+    assert request.model == ROUTINE_MODEL
+    assert request.schema is None
+    assert "short note" in request.system
     # Asked well inside what is kept of a note, so none runs over.
-    assert f"at most {NOTE_WORDS} words" in call["system"]
+    assert f"at most {NOTE_WORDS} words" in request.system
     assert NOTE_WORDS * 7 < MAX_NOTE_CHARS
-    assert budget.calls_today() == 1
 
 
-def test_no_practice_note_when_the_allowance_is_spent(conn):
-    client = FakeClient()
-    writer, _ = make(conn, client, allowance=0.0)
+@pytest.mark.allowance(0)
+def test_no_practice_note_when_the_allowance_is_spent(budget):
+    writer, provider = make(budget)
     assert writer.write_practice_note(practice_context()) is None
-    assert client.messages.calls == []
+    assert provider.requests == []
 
 
 def test_the_practice_prompt_holds_its_last_notes_and_what_it_is_working_on():

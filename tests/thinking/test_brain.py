@@ -7,22 +7,13 @@ from datetime import datetime
 import pytest
 from fakes import PRICES, ROUTINE_MODEL, WRITING_MODEL, FakeProvider
 
-from hearth import storage
 from hearth.thinking.brain import Brain, Question
-from hearth.thinking.budget import Budget, Usage
+from hearth.thinking.budget import Usage
 from hearth.thinking.providers.request import Answer, Picture, Request, Unreachable
-from hearth.town.clock import ManualClock
 
 NOW = datetime(2026, 11, 28, 14).astimezone()
 REQUEST = Request(ROUTINE_MODEL, "Be brief.", "Say hello.", 100, "low")
 USED = Usage(input_tokens=1000, output_tokens=200)
-
-
-@pytest.fixture
-def budget(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Budget(conn, ManualClock(NOW), 3.0, PRICES)
-    conn.close()
 
 
 def test_a_good_answer_is_its_text_and_each_attempt_is_paid_for(budget):

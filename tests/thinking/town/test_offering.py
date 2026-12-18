@@ -7,12 +7,12 @@ from datetime import datetime
 from random import Random
 
 import pytest
-from fakes import PRICES, RESIDENT, ROUTINE_MODEL, FakeProvider
+from fakes import RESIDENT, ROUTINE_MODEL, FakeProvider, answered
 from gifting import ideas, many_ideas
 
 from hearth.thinking.brain import Brain
-from hearth.thinking.budget import Budget, Usage
-from hearth.thinking.providers.request import Answer, Unreachable
+from hearth.thinking.budget import Usage
+from hearth.thinking.providers.request import Unreachable
 from hearth.thinking.town.made_up import MAX_WORDS, MAX_WRONG_WORDS
 from hearth.thinking.town.offering import (
     OFFERINGS_SCHEMA,
@@ -24,7 +24,6 @@ from hearth.thinking.town.offering import (
     offerer_system_prompt,
     parse_offerings,
 )
-from hearth.town.clock import ManualClock
 from hearth.town.gifts import (
     EACH_KIND,
     EXAMPLES_SHOWN,
@@ -77,12 +76,7 @@ def made(food=None, trinket=None, mend=None):
     )
 
 
-def answer(text, stopped="done"):
-    return Answer(text, stopped, "end")
-
-
-def offerer(conn, *answers, allowance=3.0):
-    budget = Budget(conn, ManualClock(NOW), allowance, PRICES)
+def offerer(budget, *answers):
     provider = FakeProvider(*answers, billed=((ROUTINE_MODEL, Usage(1500, 400)),))
     return ModelOfferer(Brain(provider, budget), RESIDENT, LISTED), provider
 
@@ -97,8 +91,8 @@ EVERY_KIND = [kind for kind in GIFT_KINDS for _ in range(EACH_KIND)]
 # --- What it is asked ---------------------------------------------------------------
 
 
-def test_it_asks_the_small_model_once_for_two_of_each_kind(conn):
-    offering, provider = offerer(conn, answer(made()))
+def test_it_asks_the_small_model_once_for_two_of_each_kind(budget):
+    offering, provider = offerer(budget, answered(made()))
     offering.offer(LATELY, random.Random(1), SHOWN)
     [request] = provider.requests
     assert request.model == ROUTINE_MODEL
@@ -164,8 +158,8 @@ def test_the_instructions_keep_gifts_gentle_and_safe():
 # --- What comes back ----------------------------------------------------------------
 
 
-def test_a_good_answer_is_two_made_up_gifts_of_each_kind(conn):
-    offering, _ = offerer(conn, answer(made()))
+def test_a_good_answer_is_two_made_up_gifts_of_each_kind(budget):
+    offering, _ = offerer(budget, answered(made()))
     offered = offering.offer(LATELY, random.Random(1))
     assert kinds(offered) == EVERY_KIND
     assert all(made_up for _, made_up in offered)
@@ -195,9 +189,9 @@ def test_a_good_answer_is_two_made_up_gifts_of_each_kind(conn):
         {"name": 5, "rest": "in a paper twist"},  # not text
     ],
 )
-def test_a_gift_that_does_not_hold_up_is_left_out_and_one_listed_given(conn, bad):
+def test_a_gift_that_does_not_hold_up_is_left_out_and_one_listed_given(budget, bad):
     good = {"name": "some cherries", "rest": "on a leaf"}
-    offering, _ = offerer(conn, answer(made(food=[good, bad])))
+    offering, _ = offerer(budget, answered(made(food=[good, bad])))
     offered = offering.offer(LATELY, random.Random(1))
     assert kinds(offered) == EVERY_KIND
     (cherries, made_up), (listed, listed_made_up) = offered[:2]
@@ -213,33 +207,32 @@ def test_a_gift_that_does_not_hold_up_is_left_out_and_one_listed_given(conn, bad
         {"name": "a fig roll", "rest": "wrapped in a leaf"},  # how one is written
     ],
 )
-def test_a_gift_like_an_example_shown_is_left_out_and_one_listed_given(conn, copied):
+def test_a_gift_like_an_example_shown_is_left_out_and_one_listed_given(budget, copied):
     good = {"name": "some cherries", "rest": "on a leaf"}
-    offering, _ = offerer(conn, answer(made(food=[good, copied])))
+    offering, _ = offerer(budget, answered(made(food=[good, copied])))
     offered = offering.offer(LATELY, random.Random(1), SHOWN)
     (cherries, made_up), (listed, listed_made_up) = offered[:2]
     assert (cherries.name, made_up, listed_made_up) == ("some cherries", True, False)
     assert listed in LISTED and listed.name not in WRITTEN_NAMES
 
 
-def test_listed_ones_given_in_place_are_unlike_the_examples_shown(conn):
+def test_listed_ones_given_in_place_are_unlike_the_examples_shown(budget):
     examples, _ = drawn(None, LISTED, Random(1))
     shown = {name for names in examples.values() for name in names}
-    offering, _ = offerer(conn, Unreachable())
+    offering, _ = offerer(budget, Unreachable())
     offered = offering.offer([], random.Random(1))
     assert kinds(offered) == EVERY_KIND
     names = {gift.name for gift, _ in offered}
     assert not names & (shown | WRITTEN_NAMES)
 
 
-def test_how_a_gift_is_written_is_shown_with_none_of_the_list_s(conn):
+def test_how_a_gift_is_written_is_shown_with_none_of_the_list_s(budget):
     assert [gift.kind for gift in WRITTEN] == ["food", "mend"]
     assert not WRITTEN_NAMES & {gift.name for gift in LISTED}
     # So the list may still give its own, a honey cake among them.
     cake = Gift("food", "a honey cake", "a honey cake wrapped in a fig leaf")
     plum = Gift("food", "a plum", "a plum, still cold")
     listed = [cake, plum, *(gift for gift in LISTED if gift.kind != "food")]
-    budget = Budget(conn, ManualClock(NOW), 3.0, PRICES)
     offering = ModelOfferer(
         Brain(FakeProvider(Unreachable()), budget), RESIDENT, listed
     )
@@ -250,23 +243,23 @@ def test_how_a_gift_is_written_is_shown_with_none_of_the_list_s(conn):
     }
 
 
-def test_something_to_mend_whose_line_says_what_is_wrong_is_left_out(conn):
+def test_something_to_mend_whose_line_says_what_is_wrong_is_left_out(budget):
     said = {
         "name": "a toy drum",
         "rest": "with a loose skin",
         "wrong": "its skin is loose",
     }
     good = {"name": "a pocket watch", "rest": "", "wrong": "its winder spins"}
-    offering, _ = offerer(conn, answer(made(mend=[said, good])))
+    offering, _ = offerer(budget, answered(made(mend=[said, good])))
     offered = offering.offer(LATELY, random.Random(1))
     mends = [(gift.name, made_up) for gift, made_up in offered if gift.kind == "mend"]
     assert mends[0] == ("a pocket watch", True)
     assert mends[1][1] is False
 
 
-def test_something_to_mend_must_say_what_is_wrong(conn):
+def test_something_to_mend_must_say_what_is_wrong(budget):
     whole = [{"name": "a toy drum", "rest": "", "wrong": ""}]
-    offering, _ = offerer(conn, answer(made(mend=whole)))
+    offering, _ = offerer(budget, answered(made(mend=whole)))
     offered = offering.offer(LATELY, random.Random(1))
     assert [made_up for gift, made_up in offered if gift.kind == "mend"] == [
         False,
@@ -288,17 +281,18 @@ def test_more_than_two_of_a_kind_are_cut_to_two():
 
 @pytest.mark.parametrize(
     "reply",
-    [answer("not json"), answer("", "refused"), answer("[]"), Unreachable()],
+    [answered("not json"), answered("", "refused"), answered("[]"), Unreachable()],
 )
-def test_when_the_model_gives_nothing_usable_listed_ones_are_given(conn, reply):
-    offering, _ = offerer(conn, reply)
+def test_when_the_model_gives_nothing_usable_listed_ones_are_given(budget, reply):
+    offering, _ = offerer(budget, reply)
     offered = offering.offer(LATELY, random.Random(1))
     assert kinds(offered) == EVERY_KIND
     assert not any(made_up for _, made_up in offered)
 
 
-def test_with_the_allowance_spent_listed_ones_are_given_without_asking(conn):
-    offering, provider = offerer(conn, allowance=0.0)
+@pytest.mark.allowance(0)
+def test_with_the_allowance_spent_listed_ones_are_given_without_asking(budget):
+    offering, provider = offerer(budget)
     offered = offering.offer(LATELY, random.Random(1))
     assert kinds(offered) == EVERY_KIND
     assert provider.requests == []

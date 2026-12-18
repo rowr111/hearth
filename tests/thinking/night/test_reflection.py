@@ -1,15 +1,12 @@
-"""Reflection, with a fake client: these tests never call the real API."""
+"""Reflection, with a fake provider: these tests never call the real API."""
 
 import json
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 
-import anthropic
-import httpx2
 import pytest
-from fakes import PRICES, ROUTINE_MODEL, WRITING_MODEL, FakeClient, claude
 from fakes import RESIDENT as IDENTITY
-from fakes import reply as fake_reply
+from fakes import ROUTINE_MODEL, WRITING_MODEL, FakeProvider, answered
 
 from hearth.remembering.diary import Entry
 from hearth.remembering.memory import StoredMemory
@@ -41,7 +38,7 @@ from hearth.resident.settled import SETTLED_A_NIGHT, ProposedStatement, Statemen
 from hearth.resident.threads import MAX_OPEN, ProposedThread, Thread
 from hearth.resident.views import VIEWS_A_NIGHT, ProposedView
 from hearth.thinking.brain import Brain
-from hearth.thinking.budget import Budget, Usage
+from hearth.thinking.budget import Usage
 from hearth.thinking.night.reflection import (
     ModelReflector,
     ReflectionContext,
@@ -61,9 +58,8 @@ from hearth.thinking.night.reflection_answer import (
     parse_reflection,
     reflection_schema,
 )
-from hearth.thinking.providers.claude import FALLBACK_BETA
+from hearth.thinking.providers.request import Unreachable
 from hearth.town.clock import (
-    ManualClock,
     day_number,
     day_of,
     day_text,
@@ -72,7 +68,6 @@ from hearth.town.clock import (
 )
 
 NIGHT = datetime(2026, 11, 27, 23).astimezone()
-REQUEST = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
 
 STATS = [
     ActivityStats(
@@ -115,23 +110,16 @@ CONTEXT = ReflectionContext(
 )
 
 
-def reply(beliefs, model=WRITING_MODEL, stop_reason="end_turn", keep=()):
+def reply(beliefs, stopped="done", keep=()):
     answer = {"keep": list(keep)}
     if beliefs is not None:
         answer["beliefs"] = beliefs
-    return fake_reply(
-        json.dumps(answer),
-        model,
-        stop_reason,
-        thinking=False,
-        input_tokens=3000,
-        output_tokens=800,
-    )
+    return answered(json.dumps(answer), stopped)
 
 
-def make(conn, client, allowance=3.0):
-    budget = Budget(conn, ManualClock(NIGHT), allowance, PRICES)
-    return ModelReflector(Brain(claude(client), budget), IDENTITY), budget
+def make(budget, *answers):
+    provider = FakeProvider(*answers)
+    return ModelReflector(Brain(provider, budget), IDENTITY), provider
 
 
 # --- The reflection day -----------------------------------------------------------
@@ -188,8 +176,9 @@ def test_the_scripted_reflection_keeps_the_day_s_strongest_moments():
 # --- Claude -----------------------------------------------------------------------
 
 
-def test_opus_reflects_with_fallback_and_a_fixed_shape(conn):
-    client = FakeClient(
+def test_opus_reflects_with_a_fixed_shape(budget):
+    reflector, provider = make(
+        budget,
         reply(
             [
                 {
@@ -198,61 +187,55 @@ def test_opus_reflects_with_fallback_and_a_fixed_shape(conn):
                     "text": " The bench lifts me. ",
                 }
             ]
-        )
+        ),
     )
-    reflector, budget = make(conn, client)
     [belief] = reflector.reflect(CONTEXT).beliefs
     assert (belief.text, belief.activity, belief.effect) == (
         "The bench lifts me.",
         "tinker at the workbench",
         "lifts",
     )
-    [call] = client.beta.messages.calls
-    assert call["model"] == WRITING_MODEL
-    assert call["betas"] == [FALLBACK_BETA]
-    assert call["fallbacks"] == "default"
-    schema = call["output_config"]["format"]["schema"]
-    enum = schema["properties"]["beliefs"]["items"]["properties"]["activity"]["enum"]
+    [request] = provider.requests
+    assert request.model == WRITING_MODEL
+    beliefs = request.schema["properties"]["beliefs"]
+    enum = beliefs["items"]["properties"]["activity"]["enum"]
     assert enum == [
         "tinker at the workbench",
         "sort the jars of parts",
     ]  # not "skip stones"
-    assert budget.calls_today() == 1
 
 
-def test_haiku_reflects_once_opus_is_over_its_share(conn):
-    client = FakeClient(reply([], model=ROUTINE_MODEL))
-    reflector, budget = make(conn, client, allowance=1.0)
+@pytest.mark.allowance(1.0)
+def test_haiku_reflects_once_opus_is_over_its_share(budget):
+    reflector, provider = make(budget, reply([]))
     budget.record(ROUTINE_MODEL, Usage(input_tokens=8_000_000, output_tokens=0))
     assert reflector.reflect(CONTEXT).beliefs == []
-    [call] = client.messages.calls
-    assert call["model"] == ROUTINE_MODEL
+    [request] = provider.requests
+    assert request.model == ROUTINE_MODEL
 
 
-def test_no_reflection_when_the_allowance_is_spent(conn):
-    client = FakeClient()
-    reflector, _ = make(conn, client, allowance=0)
+@pytest.mark.allowance(0)
+def test_no_reflection_when_the_allowance_is_spent(budget):
+    reflector, provider = make(budget)
     assert reflector.reflect(CONTEXT) is None
-    assert client.messages.calls == client.beta.messages.calls == []
+    assert provider.requests == []
 
 
-def test_no_call_when_there_is_nothing_to_reflect_on(conn):
-    client = FakeClient()
-    reflector, _ = make(conn, client)
+def test_no_call_when_there_is_nothing_to_reflect_on(budget):
+    reflector, provider = make(budget)
     sparse = ReflectionContext(CONTEXT.day, [], [STATS[2]], [], {})
     assert reflector.reflect(sparse) is None
-    assert client.beta.messages.calls == []
+    assert provider.requests == []
 
 
-def test_with_nothing_measured_often_enough_it_only_chooses_moments(conn):
-    client = FakeClient(reply(None, keep=[{"number": 2, "words": ""}]))
-    reflector, _ = make(conn, client)
+def test_with_nothing_measured_often_enough_it_only_chooses_moments(budget):
+    reflector, provider = make(budget, reply(None, keep=[{"number": 2, "words": ""}]))
     early = ReflectionContext(CONTEXT.day, [], [STATS[2]], [], {}, memories=MEMORIES)
     reflection = reflector.reflect(early)
     assert reflection.beliefs is None
     assert reflection.keep == (Keep(12),)
-    [call] = client.beta.messages.calls
-    assert list(call["output_config"]["format"]["schema"]["properties"]) == [
+    [request] = provider.requests
+    assert list(request.schema["properties"]) == [
         "summary",
         "keep",
         "character",
@@ -264,30 +247,18 @@ def test_with_nothing_measured_often_enough_it_only_chooses_moments(conn):
         "settled",
         "notes",
     ]
-    assert "Believe only" not in call["system"]
+    assert "Believe only" not in request.system
 
 
-@pytest.mark.parametrize(
-    "failure",
-    [
-        anthropic.APIConnectionError(request=REQUEST),
-        anthropic.InternalServerError(
-            "down", response=httpx2.Response(500, request=REQUEST), body=None
-        ),
-    ],
-)
-def test_a_model_that_cannot_be_reached_means_try_again_later_at_no_cost(conn, failure):
-    # Twice, as it is asked again.
-    reflector, budget = make(conn, FakeClient(failure, failure))
+def test_a_model_that_cannot_be_reached_means_try_again_later(budget):
+    reflector, _ = make(budget, Unreachable())
     with pytest.raises(ReflectionUnavailable):
         reflector.reflect(CONTEXT)
-    assert budget.calls_today() == 0
 
 
-def test_a_refused_reflection_leaves_beliefs_as_they_are(conn):
-    reflector, budget = make(conn, FakeClient(reply([], stop_reason="refusal")))
+def test_a_refused_reflection_leaves_beliefs_as_they_are(budget):
+    reflector, _ = make(budget, reply([], stopped="refused"))
     assert reflector.reflect(CONTEXT) is None
-    assert budget.calls_today() == 1
 
 
 # --- Prompts and answers ----------------------------------------------------------
@@ -971,16 +942,14 @@ def test_a_craft_asked_for_is_read_with_its_place_by_key(asked, expected):
     assert parse_reflection(answer, Shown(places=PLACES)).new_craft == expected
 
 
-def test_claude_is_offered_the_town_s_places(conn):
-    client = FakeClient(reply(None))
-    reflector, _ = make(conn, client)
+def test_claude_is_offered_the_town_s_places(budget):
+    reflector, provider = make(budget, reply(None))
     early = ReflectionContext(
         CONTEXT.day, [], [STATS[2]], [], {}, memories=MEMORIES, places=PLACES
     )
     reflector.reflect(early)
-    [call] = client.beta.messages.calls
-    schema = call["output_config"]["format"]["schema"]
-    place = schema["properties"]["new_craft"]["properties"]["place"]
+    [request] = provider.requests
+    place = request.schema["properties"]["new_craft"]["properties"]["place"]
     assert "the workshop" in place["enum"]
 
 

@@ -2,12 +2,11 @@ import json
 from datetime import datetime
 
 import pytest
-from fakes import PRICES, ROUTINE_MODEL, FakeProvider
+from fakes import ROUTINE_MODEL, FakeProvider
 
-from hearth import storage
 from hearth.resident.identity import Identity
 from hearth.thinking.brain import Brain
-from hearth.thinking.budget import Budget, Usage
+from hearth.thinking.budget import Usage
 from hearth.thinking.providers.request import Answer, Picture, Unreachable
 from hearth.thinking.screening import (
     MAX_WHY_CHARS,
@@ -23,18 +22,10 @@ from hearth.thinking.screening import (
     screening_prompt,
     screening_system_prompt,
 )
-from hearth.town.clock import ManualClock
 
 NOW = datetime(2026, 11, 30, 18).astimezone()
 IDENTITY = Identity("Juniper", "raccoon")
 USED = Usage(800, 40)
-
-
-@pytest.fixture
-def budget(tmp_path):
-    conn = storage.connect(tmp_path / "hearth.sqlite3")
-    yield Budget(conn, ManualClock(NOW), 3.0, PRICES)
-    conn.close()
 
 
 def verdict(passes, why=""):
