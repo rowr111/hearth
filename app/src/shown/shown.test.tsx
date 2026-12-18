@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
+import { useSearchParams } from "react-router";
 import { expect, it, vi } from "vitest";
 import { inFrame, LatePage } from "../testing/frame";
 import { fakeHearth, inApp } from "../testing/testing";
@@ -131,6 +132,39 @@ it("asks whether to do something that cannot be undone, with a way to keep it", 
   ).toBe("/note");
   fireEvent.click(screen.getByText("Hide it"));
   expect(onAnswer).toHaveBeenCalledTimes(1);
+});
+
+// A page asking its question while its address says so ("?hide=1").
+function Asking() {
+  const [search] = useSearchParams();
+  return (
+    <Page updated="Now.">
+      {search.has("hide") && (
+        <Question
+          heading="Hide your note?"
+          answer="Hide it"
+          onAnswer={() => {}}
+          keep="Keep it"
+          settled="/"
+          sending={false}
+        >
+          <p>This cannot be undone.</p>
+        </Question>
+      )}
+    </Page>
+  );
+}
+
+it("takes the focus as a question opens, and gives it to the page's main once kept", () => {
+  inApp(<Asking />, "/?hide=1");
+  expect(document.activeElement).toBe(
+    screen.getByRole("heading", { name: "Hide your note?" }),
+  );
+  const keep = screen.getByRole("link", { name: "Keep it" });
+  keep.focus();
+  fireEvent.click(keep);
+  expect(screen.queryByText("Hide your note?")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("main"));
 });
 
 it("keeps a status region for what hearth says to a form, there before it says it", () => {

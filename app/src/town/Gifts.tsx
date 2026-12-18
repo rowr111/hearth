@@ -42,7 +42,12 @@ export function LeaveGift({ form }: { form: GiftForm }) {
           {form.heading}
         </button>
       </p>
-      <Popup open={open} onClose={() => opening(false)} close={form.close}>
+      <Popup
+        open={open}
+        onClose={() => opening(false)}
+        label={form.heading}
+        close={form.close}
+      >
         <GiftChoices form={form} />
       </Popup>
     </>

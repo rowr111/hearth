@@ -4,6 +4,7 @@
 import {
   type ReactElement,
   type ReactNode,
+  type RefObject,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -349,7 +350,8 @@ export function PinLine({ pin }: { pin: Pin }) {
 }
 
 // The question before something that cannot be undone, as a card: a button to do
-// it (`onAnswer`), and a link back to `settled` to keep things as they are.
+// it (`onAnswer`), and a link back to `settled` to keep things as they are. Asked
+// by a link far down the page, it takes the focus as it opens.
 export function Question({
   heading,
   answer,
@@ -367,9 +369,17 @@ export function Question({
   sending: boolean;
   children: ReactNode;
 }) {
+  const card = useRef<HTMLElement>(null);
+  const top = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    top.current?.focus();
+  }, []);
+  useFocusMainWhenGone(card);
   return (
-    <section className="confirm">
-      <h2>{heading}</h2>
+    <section className="confirm" ref={card}>
+      <h2 tabIndex={-1} ref={top}>
+        {heading}
+      </h2>
       {children}
       <div className="answer">
         <button type="button" onClick={onAnswer} disabled={sending}>
@@ -379,6 +389,22 @@ export function Question({
       </div>
     </section>
   );
+}
+
+// When the card in `ref` goes with the keyboard's focus in it (a question answered
+// or kept), the page's main takes the focus, so Tab goes on from there, not from
+// the top of the page. The card is still on the page as a layout effect ends.
+export function useFocusMainWhenGone(ref: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const card = ref.current;
+    return () => {
+      if (card?.contains(document.activeElement)) {
+        document
+          .querySelector<HTMLElement>("main")
+          ?.focus({ preventScroll: true });
+      }
+    };
+  }, [ref]);
 }
 
 // What hearth said to a form, in a status region on the page from the start, as a
@@ -441,7 +467,7 @@ export function Page({
   }, [updated, hash, pageShown]);
   return (
     <>
-      <main>{children}</main>
+      <main tabIndex={-1}>{children}</main>
       {footed && <footer>{updated}</footer>}
     </>
   );

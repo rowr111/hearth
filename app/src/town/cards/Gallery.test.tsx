@@ -114,6 +114,32 @@ it("opens the cabinet's writing in a popup, by title, each read whole there", as
   expect(closed).toHaveBeenCalledOnce();
 });
 
+it("keeps the keyboard's focus in the cabinet as a piece opens, ends and goes back", async () => {
+  fakeHearth(TEXTS);
+  inApp(<WritingPopup card={CARDS.writing} onClose={() => {}} />);
+  expect(screen.getByRole("dialog", { name: "The writing cabinet" })).toBe(
+    document.querySelector("dialog"),
+  );
+  const lantern = screen.getByRole("button", { name: "The Lantern Keeper" });
+  lantern.focus();
+  fireEvent.click(lantern);
+  // Its heading takes the focus once its text comes.
+  await screen.findByText("It began with a lamp.");
+  expect(document.activeElement).toBe(screen.getByRole("heading"));
+  // The last part's "after" can no longer be pressed: the heading takes it.
+  const after = screen.getByRole("button", { name: "The part after" });
+  after.focus();
+  fireEvent.click(after);
+  expect(document.activeElement).toBe(screen.getByRole("heading"));
+  // Back at the list, the title just read has it.
+  const back = screen.getByRole("button", { name: "Back to the list" });
+  back.focus();
+  fireEvent.click(back);
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "The Lantern Keeper" }),
+  );
+});
+
 it("shows the cabinet's folders down one side, and what is in the one chosen", async () => {
   fakeHearth(TEXTS);
   const closed = vi.fn();

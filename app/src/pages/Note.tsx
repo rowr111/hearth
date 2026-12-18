@@ -1,15 +1,20 @@
-// The note page, the owner's alone. In one column: the question whether to take a
-// letter down ("?hide=3"), the resident's ask to learn a craft, and the form to
-// leave a note, from the owner or a friend, answering the pin the address names
-// ("?about=3"). Then the owner's conversations, then everyone else's.
+// The note page, the owner's alone: the question whether to take a letter down,
+// the resident's ask to learn a craft, the form to leave a note, then the owner's
+// conversations and everyone else's.
 
+import { useRef } from "react";
 import { useSearchParams } from "react-router";
 import { ANSWER_CRAFT, HIDE_LETTER, NOTE_DATA } from "../asking/api";
 import type { Act } from "../asking/forms";
 import type { NotePage } from "../data/note";
 import { NOTE, searchOf, withParam } from "../paths";
 import { ConversationsSection, useLetterForms, Write } from "../shown/letters";
-import { AskedPage, Question, SaidText } from "../shown/shown";
+import {
+  AskedPage,
+  Question,
+  SaidText,
+  useFocusMainWhenGone,
+} from "../shown/shown";
 
 export function Note() {
   return (
@@ -102,8 +107,10 @@ function Ask({
   sending: boolean;
 }) {
   const craft = String(ask.craft);
+  const card = useRef<HTMLElement>(null);
+  useFocusMainWhenGone(card);
   return (
-    <section className="ask">
+    <section className="ask" ref={card}>
       <h2>{ask.heading}</h2>
       <p>{ask.like}</p>
       <p className="entry">

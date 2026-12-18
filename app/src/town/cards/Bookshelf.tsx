@@ -13,7 +13,7 @@ export function BookshelfPopup({
   onClose: () => void;
 }) {
   return (
-    <Popup open onClose={onClose} close={card.close}>
+    <Popup open onClose={onClose} label={card.title} close={card.close}>
       <div className="bookshelf">
         <h2>{card.title}</h2>
         <h3>{card.readingHeading}</h3>

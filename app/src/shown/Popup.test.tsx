@@ -5,7 +5,7 @@ import { Popup } from "./Popup";
 // A popup open on a poem, at the poem's `top`, telling `onClose`.
 function poem(onClose: () => void, top: unknown = 1) {
   return (
-    <Popup open onClose={onClose} close="Close" top={top}>
+    <Popup open onClose={onClose} label="A poem" close="Close" top={top}>
       <p>Moss on the stones</p>
     </Popup>
   );
@@ -14,6 +14,58 @@ function poem(onClose: () => void, top: unknown = 1) {
 function dialog() {
   return document.querySelector("dialog") as HTMLDialogElement;
 }
+
+// A popup on a list of poems, or one of them, open (`reading`), with a way back.
+function poems(reading: string | null) {
+  return (
+    <Popup
+      open
+      onClose={() => {}}
+      label="Poems"
+      close="Close"
+      back={reading ? { label: "Back", onClick: () => {} } : null}
+      top={reading ?? "list"}
+    >
+      {reading ? (
+        <h2>{reading}</h2>
+      ) : (
+        <ul>
+          <li>
+            <button type="button">Moss</button>
+          </li>
+          <li>
+            <button type="button">Fern</button>
+          </li>
+        </ul>
+      )}
+    </Popup>
+  );
+}
+
+it("is named for what it shows", () => {
+  render(poems(null));
+  expect(screen.getByRole("dialog", { name: "Poems" })).toBe(dialog());
+});
+
+it("gives the focus lost with what it showed to the new heading, and back on returning", () => {
+  const { rerender } = render(poems(null));
+  screen.getByRole("button", { name: "Fern" }).focus();
+  rerender(poems("Fern"));
+  expect(document.activeElement).toBe(screen.getByRole("heading"));
+  screen.getByRole("button", { name: "Back" }).focus();
+  rerender(poems(null));
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "Fern" }),
+  );
+});
+
+it("leaves the focus where it is when it is not lost", () => {
+  const { rerender } = render(poems(null));
+  const close = screen.getByRole("button", { name: "Close" });
+  close.focus();
+  rerender(poems("Fern"));
+  expect(document.activeElement).toBe(close);
+});
 
 it("closes on a click outside it, not on one inside it", () => {
   const onClose = vi.fn();

@@ -163,6 +163,7 @@ function PaintedToday({ paintings }: { paintings: DaysData["paintings"] }) {
       <Popup
         open={looking !== null}
         onClose={() => setLooking(null)}
+        label={paintings.heading}
         close={paintings.close}
         top={looking?.picture}
       >
@@ -200,6 +201,7 @@ function WrittenToday({ works }: { works: DaysData["works"] }) {
       <Popup
         open={reading !== null}
         onClose={close}
+        label={works.heading}
         close={works.close}
         top={top}
       >

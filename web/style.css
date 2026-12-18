@@ -270,6 +270,13 @@ button:hover {
   box-shadow: 0 0 0 4px #efe6d2; /* warm white */
 }
 
+/* No ring on what a script gives the focus to that is no control (a heading, the
+   page's main, a popup): only where reading goes on from. */
+[tabindex="-1"]:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 .sent {
   margin-top: 0;
   color: var(--accent-text);

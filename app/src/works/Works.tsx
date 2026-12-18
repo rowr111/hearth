@@ -1,18 +1,18 @@
 // Something it wrote, opened from its title in a popup that asks hearth for its
 // text.
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { writingPath } from "../asking/api";
 import { ASK_EVERY_MS, useAsked } from "../asking/asking";
 import type { WorksWords, WorkText, WrittenWork } from "../data/shared";
+import { focusIfLost } from "../shown/Popup";
 import { SaidText } from "../shown/shown";
 
 // The piece open, by its number, and the part chosen (null: the one it opens at).
 export type Reading = { number: number; part: number | null };
 
 // The piece open in a popup, if any: opened by its title, moved through its parts
-// (`go`), and closed. Its `top` changes with each part, so the popup shows each
-// from its start (see Popup).
+// (`go`), and closed; its `top` changes with each part (see Popup).
 export function useReading() {
   const [reading, setReading] = useState<Reading | null>(null);
   return {
@@ -37,18 +37,24 @@ export function WorkReader({
   words: WorksWords;
 }) {
   const text = useAsked<WorkText>(writingPath(reading.number), ASK_EVERY_MS);
-  if (!text) {
+  const at = reading.part ?? text?.shown;
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Its heading takes the focus, if lost, once its text comes and at each part.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on each piece and part
+  useLayoutEffect(() => {
+    focusIfLost(heading.current);
+  }, [reading.number, at]);
+  if (!text || at === undefined) {
     return <p className="status">{words.opening}</p>;
   }
   const { parts } = text;
-  const at = reading.part ?? text.shown;
   const shown = parts[at];
   if (!shown) {
     return null;
   }
   return (
     <article className="work">
-      <h2>
+      <h2 tabIndex={-1} ref={heading}>
         <SaidText said={shown.title} />
       </h2>
       {shown.part && <p className="status">{shown.part}</p>}

@@ -1,6 +1,5 @@
-// The gallery's popups: the writing cabinet, a frame's painting, art storage, the
-// jukebox and the record crate. Each is made as it opens (see Popups), so it opens
-// at its start, and a tune it plays stops as it closes.
+// The gallery's popups: the cabinet, a frame, art storage, the jukebox and the
+// crate, each made as it opens, so it opens at its start and its tune stops after.
 
 import { type ReactNode, useState } from "react";
 import type { PaintedWork, WrittenWork } from "../../data/shared";
@@ -87,7 +86,14 @@ export function WritingPopup({
     top = readingTop;
   }
   return (
-    <Popup open onClose={onClose} close={card.close} back={back} top={top}>
+    <Popup
+      open
+      onClose={onClose}
+      label={card.title}
+      close={card.close}
+      back={back}
+      top={top}
+    >
       <div className="cabinet">{shown}</div>
     </Popup>
   );
@@ -189,7 +195,7 @@ export function FramePopup({
 }) {
   const painting = card.frames[frame - 1] ?? null;
   return (
-    <Popup open onClose={onClose} close={card.close}>
+    <Popup open onClose={onClose} label={card.title} close={card.close}>
       {painting ? (
         <PaintingShown painting={painting} />
       ) : (
@@ -225,6 +231,7 @@ export function StoragePopup({
     <Popup
       open
       onClose={onClose}
+      label={card.title}
       close={card.close}
       back={back}
       top={looking?.picture ?? month}
@@ -301,7 +308,7 @@ export function JukeboxPopup({
 }) {
   const player = usePlayer();
   return (
-    <Popup open onClose={onClose} close={card.close}>
+    <Popup open onClose={onClose} label={card.title} close={card.close}>
       <div className="jukebox">
         <h2>{card.title}</h2>
         <ListOr items={card.items} nothing={card.nothing}>
@@ -326,7 +333,14 @@ export function CratePopup({
     <TuneList tunes={tunes} player={player} words={card} />
   ));
   return (
-    <Popup open onClose={onClose} close={card.close} back={back} top={month}>
+    <Popup
+      open
+      onClose={onClose}
+      label={card.title}
+      close={card.close}
+      back={back}
+      top={month}
+    >
       <div className="crate">{shown}</div>
     </Popup>
   );
