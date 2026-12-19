@@ -168,7 +168,8 @@ function RevokeQuestion({
 }
 
 // Everyone with an invite, by the search, each with a way to revoke it, and at the
-// front door a new link (`newLink`), for one that got into other hands.
+// front door a new link (`newLink`), for one that got into other hands. Those are
+// described by the friend's name, so a screen reader tells whose they are.
 function Everyone({
   friends,
   outcome,
@@ -188,6 +189,7 @@ function Everyone({
   } | null;
 }) {
   const [typed, setTyped] = useState(words);
+  const names = useId();
   // A search ended by a link ("Show everyone") empties the box too.
   useEffect(() => setTyped(words), [words]);
 
@@ -221,34 +223,42 @@ function Everyone({
       <List
         items={friends.items}
         nothing={friends.nothing}
-        each={(friend) => (
-          <li key={friend.id}>
-            <strong>{friend.name}</strong> <ToPage link={friend.revoke} />
-            {newLink && (
-              <>
-                {" "}
-                <button
-                  type="button"
-                  onClick={() => newLink.ask(friend.id, false)}
-                  disabled={newLink.sending}
-                >
-                  {newLink.label}
-                </button>{" "}
-                <button
-                  type="button"
-                  onClick={() => newLink.ask(friend.id, true)}
-                  disabled={newLink.sending}
-                >
-                  {newLink.labelOut}
-                </button>
-              </>
-            )}
-            <p className="status">
-              <Sentence parts={friend.about} />
-            </p>
-            {friend.friendship && <p className="status">{friend.friendship}</p>}
-          </li>
-        )}
+        each={(friend) => {
+          const name = `${names}-${friend.id}`;
+          return (
+            <li key={friend.id}>
+              <strong id={name}>{friend.name}</strong>{" "}
+              <ToPage link={friend.revoke} describedBy={name} />
+              {newLink && (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    onClick={() => newLink.ask(friend.id, false)}
+                    disabled={newLink.sending}
+                    aria-describedby={name}
+                  >
+                    {newLink.label}
+                  </button>{" "}
+                  <button
+                    type="button"
+                    onClick={() => newLink.ask(friend.id, true)}
+                    disabled={newLink.sending}
+                    aria-describedby={name}
+                  >
+                    {newLink.labelOut}
+                  </button>
+                </>
+              )}
+              <p className="status">
+                <Sentence parts={friend.about} />
+              </p>
+              {friend.friendship && (
+                <p className="status">{friend.friendship}</p>
+              )}
+            </li>
+          );
+        }}
       />
     </section>
   );

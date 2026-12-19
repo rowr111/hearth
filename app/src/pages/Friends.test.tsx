@@ -420,6 +420,10 @@ it("at the front door, asks a new link that logs out the devices the old one log
     "New link",
     "New link, and log out",
   ]);
+  // Each, and the way to revoke, described by whose it is, as all read alike.
+  const own = within(bea as HTMLElement);
+  expect(own.getAllByRole("button", { description: "Bea" })).toEqual(buttons);
+  expect(own.getByRole("link", { name: "Revoke invite", description: "Bea" }));
   fireEvent.click(buttons[1] as HTMLButtonElement);
   expect(
     await screen.findByText("A new link for Bea, the old devices logged out."),

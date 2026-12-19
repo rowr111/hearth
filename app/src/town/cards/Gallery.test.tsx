@@ -233,7 +233,7 @@ it("tells two of the cabinet's folders apart, though their names are the same", 
 it("opens a frame's painting large in a popup, or says nothing hangs there", () => {
   const closed = vi.fn();
   inApp(<FramePopup card={CARDS.frame} frame={2} onClose={closed} />);
-  const picture = screen.getByRole("img", { name: "Noon" });
+  const picture = screen.getByRole("img", { name: "the sun over the hill" });
   expect(picture.getAttribute("src")).toBe("/paintings/4.webp");
   expect(picture.closest("dialog")?.hasAttribute("open")).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -263,11 +263,17 @@ it("opens art storage's paintings as previews, each opening large", () => {
   );
   fireEvent.click(screen.getByRole("button", { name: "The Pond" }));
   expect(
-    screen.getByRole("img", { name: "The Pond" }).getAttribute("src"),
+    screen
+      .getByRole("img", { name: "a pond in the reeds" })
+      .getAttribute("src"),
   ).toBe("/paintings/3.webp");
   expect(screen.queryByRole("heading", { name: "Art storage" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
   expect(screen.getByRole("heading", { name: "Art storage" })).toBeTruthy();
+  // One with no word on what it shows says nothing more than its caption.
+  fireEvent.click(screen.getByRole("button", { name: "Moss" }));
+  expect(document.querySelector(".painting img")?.getAttribute("alt")).toBe("");
+  fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(closed).toHaveBeenCalledOnce();
   cleanup();
@@ -289,7 +295,7 @@ it("opens an earlier month of art storage by its link, and back", () => {
   // A painting opened from it goes back to the month, and the month to the list.
   fireEvent.click(screen.getByRole("button", { name: "The Hill" }));
   expect(
-    screen.getByRole("img", { name: "The Hill" }).getAttribute("src"),
+    screen.getByRole("img", { name: "a green hill" }).getAttribute("src"),
   ).toBe("/paintings/1.webp");
   fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
   expect(screen.getByRole("heading", { name: "November 2026" })).toBeTruthy();

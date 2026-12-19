@@ -323,3 +323,31 @@ it("leaves out its foot for a page that says when it was made itself", () => {
   expect(document.querySelector("footer")).toBeNull();
   expect(screen.queryByText("Updated now.")).toBeNull();
 });
+
+it("lets the keyboard reach a card with more in it than it shows, and no other", () => {
+  // Measured as on a wide window: a card marked long has more than it shows.
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
+    function (this: HTMLElement) {
+      return this.classList.contains("long") ? 900 : 300;
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);
+  inApp(
+    <Page updated="Updated now.">
+      <section className="long">The diary</section>
+      <div className="column">
+        <section>The week</section>
+        <section className="long">The finds</section>
+      </div>
+    </Page>,
+  );
+  const tabStops = () =>
+    [...document.querySelectorAll("section")].map((card) =>
+      card.getAttribute("tabindex"),
+    );
+  expect(tabStops()).toEqual(["0", null, "0"]);
+  // Once the window is resized so all of one fits, it takes no tab stop.
+  document.querySelector(".long")?.classList.remove("long");
+  fireEvent(window, new Event("resize"));
+  expect(tabStops()).toEqual([null, null, "0"]);
+});

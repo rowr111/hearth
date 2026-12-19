@@ -156,8 +156,13 @@ it("offers each language, coming back to the page it is on, as it is open", asyn
   expect(japanese.getAttribute("aria-current")).toBeNull();
   const english = screen.getByRole("link", { name: "ENG" });
   expect(english.getAttribute("aria-current")).toBe("true");
+  // Each choice in its own language, for a screen reader's voice and the fonts.
+  expect(japanese.getAttribute("lang")).toBe("ja");
+  expect(english.getAttribute("lang")).toBe("en");
+  // The picker is named by what it shows, then what that is.
   const summary = document.querySelector(".languages summary");
-  expect(summary?.getAttribute("aria-label")).toBe("Language: English");
+  expect(summary?.hasAttribute("aria-label")).toBe(false);
+  expect(summary?.textContent).toBe("ENG, Language: English");
 });
 
 it("closes the language picker on a click elsewhere or Escape", async () => {
@@ -183,6 +188,43 @@ it("closes the language picker on a click elsewhere or Escape", async () => {
   await open();
   fireEvent.keyDown(document, { key: "Escape" });
   expect(picker.open).toBe(false);
+  // Escape from a choice gives the picker the focus back.
+  await open();
+  const english = screen.getByRole("link", { name: "ENG" });
+  act(() => english.focus());
+  fireEvent.keyDown(english, { key: "Escape" });
+  expect(picker.open).toBe(false);
+  expect(document.activeElement).toBe(summary);
+  // The focus moving on past it closes it.
+  await open();
+  act(() => english.focus());
+  act(() => screen.getByRole("button", { name: "Menu" }).focus());
+  expect(picker.open).toBe(false);
+});
+
+it("closes the menu as the focus leaves it, and Escape gives its button the focus", async () => {
+  showAt("/details");
+  const button = await screen.findByRole("button", { name: "Menu" });
+  const open = () => button.getAttribute("aria-expanded") === "true";
+  const link = screen.getByRole("link", { name: "Who Juniper is" });
+  fireEvent.click(button);
+  act(() => link.focus());
+  fireEvent.keyDown(link, { key: "Escape" });
+  expect(open()).toBe(false);
+  expect(document.activeElement).toBe(button);
+  fireEvent.click(button);
+  act(() => link.focus());
+  expect(open()).toBe(true);
+  act(() => screen.getByRole("link", { name: "ENG" }).focus());
+  expect(open()).toBe(false);
+});
+
+it("offers the keyboard a way past the header first, to the page's main", async () => {
+  inFrame([{ path: "/", Component: LatePage }], "/");
+  const skip = await screen.findByRole("link", { name: FRAME.skip });
+  expect(document.querySelector("a[href]")).toBe(skip);
+  fireEvent.click(skip);
+  expect(document.activeElement).toBe(screen.getByRole("main"));
 });
 
 it("goes to another of the app's pages without loading anything", async () => {
@@ -279,7 +321,10 @@ it("names who is logged in at the front door, on every page, with a way out", as
     logOut: "Log out",
     how: "How logging in works",
   });
-  const mossy = await screen.findByRole("link", { name: "Mossy" });
+  // The name says where it goes to a screen reader, not only in its tooltip.
+  const mossy = await screen.findByRole("link", {
+    name: "Mossy, How logging in works",
+  });
   expect(mossy.getAttribute("href")).toBe("/logging-in");
   expect(mossy.getAttribute("title")).toBe("How logging in works");
   const logOut = screen.getByRole("button", { name: "Log out" });
@@ -289,7 +334,7 @@ it("names who is logged in at the front door, on every page, with a way out", as
   expect(document.querySelector("header")?.className).toBe("with-me");
   fireEvent.click(screen.getByRole("link", { name: "Who Juniper is" }));
   await screen.findByText("Who it is");
-  expect(screen.getByRole("link", { name: "Mossy" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: /^Mossy/ })).toBeTruthy();
 });
 
 it("tells the page it shows who is logged in, once it knows", async () => {

@@ -107,6 +107,7 @@ const CLOSED: DaysData = {
           at: MORNING,
           status: [{ said: { text: "a sketch" } }, ", ", { time: MORNING }],
           picture: "/paintings/3.webp",
+          about: { text: "a pond as the sun sets", lang: "en" },
         },
       ],
       "Nothing painted today yet.",
@@ -189,7 +190,7 @@ it("shows its days, as text, each part where the stylesheet expects it", async (
   showAt("/days");
   expect(await screen.findByText("I fixed the lamp.")).toBeTruthy();
   expect(fetch).toHaveBeenCalledWith("/api/days", expect.anything());
-  expect(screen.getByText("Year 1, Day 2", { selector: ".looked-back time" }));
+  expect(screen.getByText("Year 1, Day 2", { selector: ".looked-back .day" }));
   expect(screen.getByText("Rain all day.").textContent).toBe(
     "Year 1, Day 1 Rain all day.",
   );
@@ -303,8 +304,10 @@ it("shows what it painted by title alone, each opening large in a popup", async 
   );
   expect(screen.queryByRole("img")).toBeNull();
   fireEvent.click(pond);
-  // Its picture, from hearth's own site, its title for those who cannot see it.
-  const picture = screen.getByRole("img", { name: "The Pond at Dusk" });
+  // Its picture, from hearth's own site, with what it shows (not its title again)
+  // for those who cannot see it, in the language it is written in.
+  const picture = screen.getByRole("img", { name: "a pond as the sun sets" });
+  expect(picture.getAttribute("lang")).toBe("en");
   expect(picture.getAttribute("src")).toBe("/paintings/3.webp");
   expect(picture.closest("dialog")?.hasAttribute("open")).toBe(true);
   expect(
@@ -317,15 +320,20 @@ it("shows what it painted by title alone, each opening large in a popup", async 
 it("plays what it made up with its button, and stops it", async () => {
   hearthSays(CLOSED);
   showAt("/days");
-  const play = await screen.findByRole("button", { name: "Play" });
+  // Described by its tune's title, so one Play is told from the next.
+  const play = await screen.findByRole("button", {
+    name: "Play",
+    description: "Moss on the Clock Weights",
+  });
   expect(play.closest("li")?.textContent).toBe(
     `Moss on the Clock Weights Play a ticking song, on the flute over the pluck, about 40 seconds, ${MORNING.shown}`,
   );
-  expect(play.getAttribute("aria-pressed")).toBe("false");
+  expect(play.classList.contains("playing")).toBe(false);
   fireEvent.click(play);
   expect(playTune).toHaveBeenCalledWith(TUNE.number, expect.any(Function));
   const stop = screen.getByRole("button", { name: "Stop" });
-  expect(stop.getAttribute("aria-pressed")).toBe("true");
+  expect(stop.classList.contains("playing")).toBe(true);
+  expect(stop.hasAttribute("aria-pressed")).toBe(false);
   fireEvent.click(stop);
   expect(stopTune).toHaveBeenCalled();
   // Played through, or stopped, it can be played again.

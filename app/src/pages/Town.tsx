@@ -1,8 +1,7 @@
-// The Town page, the home page: the town, drawn in pixels (see TownView), with its
-// panels around it: the day and the weather above, how its needs are met, its
-// newest thought and what just happened beside it (with the ways to leave a note or
-// a gift, and when hearth made the page), and what it is doing under it. Only what
-// changed in the panels is redrawn, so the town itself is never interrupted.
+// The Town page, the home page: the town (see TownView) with its panels: the day
+// and the weather above, its needs, its newest thought and feed beside it with the
+// ways to leave a note or a gift, and what it is doing under it. Only what changed
+// in the panels is redrawn, so the town is never interrupted.
 
 import { TOWN_DATA } from "../asking/api";
 import { ASK_EVERY_MS, useAsked } from "../asking/asking";
@@ -33,6 +32,7 @@ export function Town() {
           {shown && <Top top={shown.top} />}
         </div>
         <section className="town">
+          {shown && <h2 className="visually-hidden">{shown.words.heading}</h2>}
           <div className="stage">
             <div className="needs" id="panel-needs">
               {shown?.needs ? <Needs needs={shown.needs} /> : waking}

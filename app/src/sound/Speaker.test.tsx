@@ -48,6 +48,9 @@ it("shows it waits, dimmed, and wakes it when pressed, never turning it off", ()
   const speaker = screen.getByRole("button", { name: "Sound" });
   expect(speaker.title).toBe("Click anywhere to hear the sounds");
   expect(speaker.className).toBe("sound-toggle waiting");
+  // Told to a screen reader too, not only in a tooltip.
+  const describedBy = speaker.getAttribute("aria-describedby") ?? "";
+  expect(document.getElementById(describedBy)?.textContent).toBe(WORDS.waiting);
   // Its own press is left to it, not woken first.
   fireEvent.pointerDown(speaker);
   expect(soundNow()).toBe("waiting");
@@ -55,6 +58,7 @@ it("shows it waits, dimmed, and wakes it when pressed, never turning it off", ()
   expect(speaker.getAttribute("aria-pressed")).toBe("true");
   expect(speaker.title).toBe("Sound on");
   expect(speaker.className).toBe("sound-toggle");
+  expect(speaker.hasAttribute("aria-describedby")).toBe(false);
   expect(window.localStorage.getItem("hearth sound")).toBe("on");
 });
 

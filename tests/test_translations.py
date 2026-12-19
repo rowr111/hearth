@@ -72,7 +72,7 @@ def test_every_source_can_be_read_and_a_new_town_has_nothing_waiting(conn):
     assert Translations(conn).waiting(1000) == []
 
 
-def test_a_painting_s_title_and_form_wait_but_never_its_lines(conn):
+def test_a_painting_s_title_form_and_subject_wait_but_never_its_lines(conn):
     works = Works(conn)
     works.painting(
         "a sketch",
@@ -90,8 +90,8 @@ def test_a_painting_s_title_and_form_wait_but_never_its_lines(conn):
     assert waiting["Moss"] == "the title of something {resident} wrote of its own"
     assert "Moss on the stones." in waiting
     assert not any(text.startswith(("circle", "background")) for text in waiting)
-    # Its subject is its own to compare, never shown, so never translated.
-    assert "the sun" not in waiting
+    # Its subject, read out in place of its picture.
+    assert waiting["the sun"] == "what something {resident} painted shows"
 
 
 def test_the_names_of_the_writing_s_folders_wait(conn):

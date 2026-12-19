@@ -14,11 +14,11 @@ import {
 import { FRAME_DATA, ME_DATA } from "../asking/api";
 import { useAsked } from "../asking/asking";
 import { useDismiss } from "../browser/dismiss";
+import { takeFocus } from "../browser/focus";
 import { loadPage, reloadPage } from "../browser/reload";
 import type { Frame as FrameData, MenuLink } from "../data/frame";
 import { HOW_LOGGING_IN_WORKS, LOG_OUT, type Me } from "../data/me";
 import { APP_PAGES, isAppPage, OWNER_PAGES, TOWN } from "../paths";
-import { takeFocus } from "../shown/Popup";
 import { placeNamed } from "../shown/shown";
 import { Speaker } from "../sound/Speaker";
 import { tunePlaying } from "../sound/tunes";
@@ -174,12 +174,35 @@ export function Frame() {
   // scroll on a load only as it mounts, and an empty page has nowhere to scroll.
   return (
     <>
+      {frame && <SkipLink words={frame.skip} />}
       {frame ? <Header frame={frame} speaker={speaker} me={me} /> : <Loading />}
       <Outlet
         context={{ showSpeaker, me, frame, pageShown } satisfies FrameSlots}
       />
       {pageThere && <ScrollRestoration />}
     </>
+  );
+}
+
+// The keyboard's way past the header, first on the page and seen only while it has
+// the focus: to the page's main, leaving the address as it is.
+function SkipLink({ words }: { words: string }) {
+  return (
+    // biome-ignore lint/a11y/useValidAnchor: a link to #main, which the click moves the focus to without adding #main to the address
+    <a
+      className="skip visually-hidden"
+      href="#main"
+      onClick={(event) => {
+        const main = document.getElementById("main");
+        if (main) {
+          event.preventDefault();
+          main.scrollIntoView();
+          takeFocus(main);
+        }
+      }}
+    >
+      {words}
+    </a>
   );
 }
 
@@ -206,6 +229,7 @@ function Header({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();
 
   // Going to another page, by the menu or not, closes the menu.
@@ -214,8 +238,11 @@ function Header({
     setMenuOpen(false);
   }, [pathname]);
 
-  // A click anywhere but the menu and its button, or Escape, closes it.
-  useDismiss(menuOpen, [menuRef], () => setMenuOpen(false));
+  // A click or the focus anywhere but the menu or its button, or Escape, closes it.
+  useDismiss(menuOpen, [menuRef], () => setMenuOpen(false), {
+    leaving: true,
+    back: toggleRef,
+  });
 
   return (
     <header className={me?.name ? "with-me" : undefined}>
@@ -224,6 +251,7 @@ function Header({
       <div className="menus" ref={menuRef}>
         <button
           type="button"
+          ref={toggleRef}
           className="menu-toggle"
           aria-expanded={menuOpen}
           aria-controls="menu"
@@ -254,8 +282,8 @@ function Header({
   );
 }
 
-// Who is logged in. At the front door, the name links to how logging in works,
-// beside a plain form to log out; at home, the owner's name alone.
+// Who is logged in. At the front door, the name links to how logging in works (as
+// a screen reader says), beside a plain form to log out; at home, the name alone.
 function LoggedIn({ name, me }: { name: string; me: Me }) {
   if (me.logOut === undefined) {
     return <span className="me">{name}</span>;
@@ -264,6 +292,7 @@ function LoggedIn({ name, me }: { name: string; me: Me }) {
     <form className="me" method="post" action={LOG_OUT}>
       <a href={HOW_LOGGING_IN_WORKS} title={me.how}>
         {name}
+        <span className="visually-hidden">, {me.how}</span>
       </a>
       <button type="submit">{me.logOut}</button>
     </form>
@@ -302,13 +331,18 @@ function MenuItem({
 }
 
 // The language picker: a dropdown showing the page's language, opening to a link
-// for each; hearth keeps the choice and sends the browser back to the same address.
+// for each, each in its own language; hearth keeps the choice and sends the
+// browser back to the same address.
 function Languages({ frame }: { frame: FrameData }) {
   const { pathname, search } = useLocation();
   const back = pathname + search;
   const [open, setOpen] = useState(false);
   const pickerRef = useRef<HTMLDetailsElement>(null);
-  useDismiss(open, [pickerRef], () => setOpen(false));
+  const summaryRef = useRef<HTMLElement>(null);
+  useDismiss(open, [pickerRef], () => setOpen(false), {
+    leaving: true,
+    back: summaryRef,
+  });
   const { label, choices } = frame.languages;
   const current = choices.find((choice) => choice.code === frame.lang);
   return (
@@ -318,8 +352,15 @@ function Languages({ frame }: { frame: FrameData }) {
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary title={label} aria-label={`${label}: ${current?.name ?? ""}`}>
-        {current?.label}
+      <summary title={label} ref={summaryRef}>
+        {current && (
+          <>
+            <span lang={current.code}>{current.label}</span>
+            <span className="visually-hidden">
+              , {label}: <span lang={current.code}>{current.name}</span>
+            </span>
+          </>
+        )}
       </summary>
       <ul>
         {choices.map((choice) => (
@@ -327,6 +368,7 @@ function Languages({ frame }: { frame: FrameData }) {
             <a
               href={`/language?${new URLSearchParams({ to: choice.code, back })}`}
               hrefLang={choice.code}
+              lang={choice.code}
               title={choice.name}
               aria-current={choice.code === frame.lang ? "true" : undefined}
             >

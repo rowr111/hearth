@@ -2,7 +2,7 @@
 // and Its days): it turns every sound the pages make on and off, dimmed while it
 // is on but not yet heard; and beside it, the volume of them all.
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useSyncExternalStore } from "react";
 import type { SpeakerWords } from "../data/frame";
 import { setVolume, soundNow, volumeNow, wakeIfOn, watchEar } from "./ear";
 import { toggleSound } from "./town";
@@ -19,6 +19,7 @@ export function Speaker({ words }: { words: SpeakerWords }) {
   const sound = useSyncExternalStore(watchEar, soundNow);
   const volume = useSyncExternalStore(watchEar, volumeNow);
   const speaker = useRef<HTMLButtonElement>(null);
+  const waitingId = useId();
 
   // A page loaded with the sound on wakes it at its first click or key anywhere
   // but the speaker, which wakes it itself (see toggleSound).
@@ -38,21 +39,27 @@ export function Speaker({ words }: { words: SpeakerWords }) {
     };
   }, []);
 
+  // While it waits, a screen reader is told what wakes it, as its tooltip says.
+  const waiting = sound === "waiting";
   return (
     <>
       <button
         ref={speaker}
         type="button"
-        className={
-          sound === "waiting" ? "sound-toggle waiting" : "sound-toggle"
-        }
+        className={waiting ? "sound-toggle waiting" : "sound-toggle"}
         aria-label={words.label}
         aria-pressed={sound !== "off"}
+        aria-describedby={waiting ? waitingId : undefined}
         title={words[sound]}
         onClick={toggleSound}
       >
         {sound === "off" ? SPEAKER_OFF : SPEAKER_ON}
       </button>
+      {waiting && (
+        <span id={waitingId} className="visually-hidden">
+          {words.waiting}
+        </span>
+      )}
       <input
         type="range"
         className="volume"

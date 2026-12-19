@@ -4,8 +4,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { writingPath } from "../asking/api";
 import { ASK_EVERY_MS, useAsked } from "../asking/asking";
+import { focusIfLost } from "../browser/focus";
 import type { WorksWords, WorkText, WrittenWork } from "../data/shared";
-import { focusIfLost } from "../shown/Popup";
 import { SaidText } from "../shown/shown";
 
 // The piece open, by its number, and the part chosen (null: the one it opens at).

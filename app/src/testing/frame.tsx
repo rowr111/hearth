@@ -23,6 +23,7 @@ export const FRAME: FrameData = {
   version: "first",
   lang: "en",
   title: "hearth: Juniper",
+  skip: "Skip to the page",
   name: "Juniper",
   subtitle: "the raccoon, at home in hearth",
   owner: false,

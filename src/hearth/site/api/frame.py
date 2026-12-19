@@ -26,6 +26,7 @@ def frame(context: PageContext) -> Data:
         "version": context.assets.version,
         "lang": context.language,
         "title": words.say("layout.title", name=names.name),
+        "skip": words.say("layout.skip"),
         "name": names.name,
         "subtitle": subtitle(context),
         "owner": context.viewer.owner,

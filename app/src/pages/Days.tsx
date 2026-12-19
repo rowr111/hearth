@@ -46,7 +46,7 @@ function DaysCards({ shown, open }: { shown: DaysData; open: boolean }) {
           {lastNight.said ? (
             <>
               <p>
-                <time>{lastNight.day}</time>
+                <span className="day">{lastNight.day}</span>
               </p>
               <p className="entry">
                 <SaidText said={lastNight.said} />
@@ -61,7 +61,8 @@ function DaysCards({ shown, open }: { shown: DaysData; open: boolean }) {
           listed={shown.week}
           show={(night) => (
             <>
-              <time>{night.day}</time> <SaidText said={night.said} />
+              <span className="day">{night.day}</span>{" "}
+              <SaidText said={night.said} />
             </>
           )}
         />
@@ -82,7 +83,7 @@ function DaysCards({ shown, open }: { shown: DaysData; open: boolean }) {
           listed={shown.finds}
           show={(found) => (
             <>
-              <time>{found.day}</time> {found.text}
+              <span className="day">{found.day}</span> {found.text}
             </>
           )}
         />
@@ -91,7 +92,7 @@ function DaysCards({ shown, open }: { shown: DaysData; open: boolean }) {
           listed={shown.closed}
           show={(thread) => (
             <>
-              <time>{thread.day}</time>{" "}
+              <span className="day">{thread.day}</span>{" "}
               <span className="kind">{thread.outcome}</span>{" "}
               <SaidText said={thread.said} />
             </>

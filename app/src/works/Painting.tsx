@@ -39,7 +39,8 @@ export function PaintedPreviews({
 }
 
 // Something it painted, large: its title, the line under it, and its picture,
-// fitted to the popup, its title for those who cannot see it.
+// fitted to the popup, with what it shows for those who cannot see it (nothing
+// more than the caption, if hearth does not know).
 export function PaintingShown({ painting }: { painting: PaintedWork }) {
   return (
     <figure className="painting">
@@ -53,7 +54,8 @@ export function PaintingShown({ painting }: { painting: PaintedWork }) {
       </figcaption>
       <img
         src={painting.picture}
-        alt={painting.title.text}
+        alt={painting.about?.text ?? ""}
+        lang={painting.about?.lang}
         width={PICTURE_SIZE}
         height={PICTURE_SIZE}
       />

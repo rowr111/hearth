@@ -122,15 +122,22 @@ it("lists the conversations before the latest by year and month, and opens a mon
   // A month opens by the page's address, and closes again the same way.
   const month = within(archive).getByText("November");
   expect(month.getAttribute("href")).toBe("/letters?month=2026-11");
+  expect(month.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(month);
   expect(await within(archive).findByText("From November.")).toBeTruthy();
   expect(fetch).toHaveBeenCalledWith(
     "/api/letters?month=2026-11",
     expect.anything(),
   );
-  expect(within(archive).getByText("November").getAttribute("href")).toBe(
-    "/letters",
-  );
+  const open = within(archive).getByText("November");
+  expect(open.getAttribute("href")).toBe("/letters");
+  expect(open.getAttribute("aria-expanded")).toBe("true");
+  // Its conversations' headings sit under the archive's, a level below the
+  // latest conversations'.
+  const heading = (conversation: Element | null | undefined) =>
+    conversation?.firstElementChild?.tagName;
+  expect(heading(archive.querySelector(".conversation"))).toBe("H4");
+  expect(heading(document.querySelector(".conversation"))).toBe("H3");
 });
 
 it("says when there are no letters yet", async () => {

@@ -85,6 +85,7 @@ export function drawableTown(): PenCalls {
 
 // What the town's own parts say, as hearth sends them with the Town page.
 export const TOWN_WORDS: TownWords = {
+  heading: "Juniper's town",
   canvas: "Juniper's town, drawn in pixels.",
   inside: "Inside",
   outside: "Outside",

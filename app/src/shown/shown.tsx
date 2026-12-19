@@ -23,6 +23,7 @@ import {
   useAsked,
 } from "../asking/asking";
 import type { Outcome } from "../asking/forms";
+import { takeFocus } from "../browser/focus";
 import type {
   DiaryEntry,
   FeedLine,
@@ -36,7 +37,6 @@ import type {
 } from "../data/shared";
 import type { FrameSlots } from "../frame/Frame";
 import { isAppPage } from "../paths";
-import { takeFocus } from "./Popup";
 
 // What was written, marked English while it has no translation yet, so a page in
 // another language shows it in a font for English.
@@ -54,22 +54,33 @@ export function When({ time }: { time: Time }) {
 }
 
 // A link to one of hearth's pages: the app's own open without a load (keeping the
-// place on the page if `keepPlace`); any other loads.
+// place on the page if `keepPlace`); any other loads. `describedBy` is the id of
+// what it is for, if its words do not say.
 export function ToPage({
   link,
   keepPlace,
+  describedBy,
 }: {
   link: PageLink;
   keepPlace?: boolean;
+  describedBy?: string;
 }) {
   if (isAppPage(link.href)) {
     return (
-      <Link to={link.href} preventScrollReset={keepPlace}>
+      <Link
+        to={link.href}
+        preventScrollReset={keepPlace}
+        aria-describedby={describedBy}
+      >
         {link.text}
       </Link>
     );
   }
-  return <a href={link.href}>{link.text}</a>;
+  return (
+    <a href={link.href} aria-describedby={describedBy}>
+      {link.text}
+    </a>
+  );
 }
 
 // A sentence with something in it: a time, something written, or a link, which
@@ -399,10 +410,9 @@ export function useFocusMainWhenGone(ref: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
     const card = ref.current;
     return () => {
-      if (card?.contains(document.activeElement)) {
-        document
-          .querySelector<HTMLElement>("main")
-          ?.focus({ preventScroll: true });
+      const main = document.querySelector<HTMLElement>("main");
+      if (main && card?.contains(document.activeElement)) {
+        takeFocus(main);
       }
     };
   }, [ref]);
@@ -453,6 +463,8 @@ export function Page({
   const { pageShown } = useOutletContext<FrameSlots>();
   const { hash } = useLocation();
   const arrival = useNavigationType();
+  const main = useRef<HTMLElement>(null);
+  useScrollingCards(main);
   // Opened by a link before hearth answered, it scrolls to the address's place
   // ("#feed") once the answer comes, and gives it the focus; on a load or Back,
   // ScrollRestoration scrolls.
@@ -471,12 +483,50 @@ export function Page({
   }, [updated, hash, pageShown]);
   return (
     <>
-      <main id="main" tabIndex={-1}>
+      <main id="main" tabIndex={-1} ref={main}>
         {children}
       </main>
       {footed && <footer>{updated}</footer>}
     </>
   );
+}
+
+// On a wide window each card scrolls inside itself; one with more in it than it
+// shows takes the Tab key, so the keyboard can scroll it in every browser. Checked
+// as the page draws, the window resizes, or a fold in it opens or closes.
+function useScrollingCards(ref: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (ref.current) {
+      markScrolling(ref.current);
+    }
+  });
+  useEffect(() => {
+    const main = ref.current;
+    if (!main) {
+      return;
+    }
+    const mark = () => markScrolling(main);
+    window.addEventListener("resize", mark);
+    // A fold's toggle does not bubble, so it is caught on its way down.
+    main.addEventListener("toggle", mark, true);
+    return () => {
+      window.removeEventListener("resize", mark);
+      main.removeEventListener("toggle", mark, true);
+    };
+  }, [ref]);
+}
+
+function markScrolling(main: HTMLElement) {
+  const cards = main.querySelectorAll<HTMLElement>(
+    ":scope > section, .column > section",
+  );
+  for (const card of cards) {
+    if (card.scrollHeight > card.clientHeight) {
+      card.tabIndex = 0;
+    } else {
+      card.removeAttribute("tabindex");
+    }
+  }
 }
 
 // The element the address's place names ("#feed"), if any; none for a name that

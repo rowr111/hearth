@@ -69,8 +69,8 @@ export type WrittenWork = Work & { number: number };
 // and which one it opens at.
 export type WorkText = { parts: WorkPart[]; shown: number };
 
-// Something it painted, with its picture's address.
-export type PaintedWork = Work & { picture: string };
+// Something it painted, with its picture's address and what it shows, if known.
+export type PaintedWork = Work & { picture: string; about: Said | null };
 
 // A note or chord as played: its start and length in seconds, its MIDI pitches (60
 // is middle C), and whether it is in the under part.

@@ -14,6 +14,9 @@ subtitle = "the {species}, at home in hearth"
 # The same, when the identity file names the town it lives in.
 subtitle_town = "the {species}, at home in {town}"
 updated = "Updated {time}."
+# The link past the header to the page's own part, for the keyboard, seen only
+# while it has the focus.
+skip = "Skip to the page"
 
 [menu]
 town = "Town"
@@ -49,6 +52,9 @@ volume = "Volume"
 [town]
 canvas = "{name}'s town, drawn in pixels."
 canvas_town = "{town}, {name}'s town, drawn in pixels."
+# The town's heading, read out by a screen reader, when the identity file names no
+# town (a named town is headed by its name).
+heading = "{name}'s town"
 inside = "Inside"
 outside = "Outside"
 show_town = "Show the town"

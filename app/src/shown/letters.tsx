@@ -104,15 +104,18 @@ export function ConversationsSection({
   );
 }
 
-// Conversations in a list, or `nothing`, if given, with none.
+// Conversations in a list, or `nothing`, if given, with none; their headings are
+// h3s, or h4s under the archive's heading (`archived`).
 function ConversationItems({
   conversations,
   nothing,
+  archived,
   hide,
   forms,
 }: {
   conversations: Conversation[];
   nothing?: string;
+  archived?: boolean;
 } & Extras) {
   return (
     <List
@@ -123,6 +126,7 @@ function ConversationItems({
         <ConversationItem
           key={conversation.id}
           conversation={conversation}
+          archived={archived}
           hide={hide}
           forms={forms}
         />
@@ -132,7 +136,8 @@ function ConversationItems({
 }
 
 // The conversations before a list's latest, by year and month; a month's link
-// opens or closes it, keeping the rest of the address and the place on the page.
+// opens or closes it (saying which), keeping the rest of the address and the place
+// on the page.
 function Earlier({
   earlier,
   hide,
@@ -161,6 +166,7 @@ function Earlier({
                 <Link
                   to={opening(month.items ? null : month.month)}
                   preventScrollReset
+                  aria-expanded={month.items !== null}
                 >
                   {month.name}
                 </Link>
@@ -168,6 +174,7 @@ function Earlier({
                 {month.items && (
                   <ConversationItems
                     conversations={month.items}
+                    archived
                     hide={hide}
                     forms={forms}
                   />
@@ -185,15 +192,18 @@ function Earlier({
 // form to write back for the person whose it is.
 function ConversationItem({
   conversation,
+  archived,
   hide,
   forms,
 }: {
   conversation: Conversation;
+  archived?: boolean;
 } & Extras) {
   const { earlier, write } = conversation;
+  const Heading = archived ? "h4" : "h3";
   return (
     <li className="conversation" id={`conversation-${conversation.id}`}>
-      <h3>{conversation.heading}</h3>
+      <Heading>{conversation.heading}</Heading>
       {conversation.answering && (
         <p className="about">{conversation.answering}</p>
       )}

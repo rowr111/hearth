@@ -47,13 +47,15 @@ def _written(
 
 
 def painted_work(page: Page, work: Work) -> Data:
-    """Something it painted, listed by title, its picture opening large."""
+    """Something it painted, listed by title, its picture opening large with what it
+    shows (`about`) for whoever cannot see it."""
     when = page.moment(work.made_at)
     return {
         "title": written(page.said, work.title),
         "at": when,
         "status": _status_line(page, work.form, when),
         "picture": picture_address(work.id),
+        "about": written(page.said, work.subject) if work.subject else None,
     }
 
 

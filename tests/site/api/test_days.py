@@ -238,6 +238,8 @@ def test_what_it_painted_today_shows_by_title_with_its_picture_to_open(conn, own
         "at": at,
         "status": [{"said": {"text": "a study"}}, ", ", {"time": at}],
         "picture": f"/paintings/{later.id}.webp",
+        # What it shows, for whoever cannot see it.
+        "about": {"text": "the hill"},
     }
     assert noon["title"] == {"text": "Noon"}
     # Its paintings are never among what it wrote.

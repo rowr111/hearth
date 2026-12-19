@@ -105,7 +105,7 @@ function WhoItIsCards({ shown }: { shown: WhoItIsData }) {
           listed={shown.changes}
           show={(change) => (
             <>
-              <time>{change.day}</time>{" "}
+              <span className="day">{change.day}</span>{" "}
               <span className="kind">{change.kind}</span>{" "}
               <SaidText said={change.said} />
               {change.detail && <p className="evidence">{change.detail}</p>}

@@ -11,6 +11,7 @@ title = "hearth: {name}"
 subtitle = "hearthで暮らす{species}"
 subtitle_town = "{town}で暮らす{species}"
 updated = "{time}に更新しました。"
+skip = "本文へ移動"
 
 [menu]
 town = "町"
@@ -38,6 +39,7 @@ volume = "音量"
 [town]
 canvas = "ピクセルで描いた{name}の町。"
 canvas_town = "ピクセルで描いた{name}の町、{town}。"
+heading = "{name}の町"
 inside = "中"
 outside = "外"
 show_town = "町を見る"

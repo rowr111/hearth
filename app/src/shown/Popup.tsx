@@ -5,13 +5,10 @@
 // the page while open, it closes first, so the browser gives the focus back.
 
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { controlsIn, focusLost, takeFocus } from "../browser/focus";
 
 // A popup's way back: its button's words, and what it does.
 export type Back = { label: string; onClick: () => void };
-
-// What in a popup can take the keyboard's focus, in order, to find one again by
-// its place among them.
-const CONTROLS = "a[href], button, input, select, textarea, summary";
 
 export function Popup({
   open,
@@ -34,8 +31,8 @@ export function Popup({
   // Whether the press before a click was on the dialog itself: a drag from inside
   // it (selecting text) that ends outside it is not a click outside it.
   const pressedOutside = useRef(false);
-  // Where the reader was in each `top` shown, and which control had focus, kept as
-  // they go (once the next is drawn, the old ones are gone); forgotten on closing.
+  // Where the reader was in each `top` shown, and which control had focus (by its
+  // place among them), kept as they go; forgotten on closing.
   const places = useRef(new Map<unknown, number>());
   const focused = useRef(new Map<unknown, number>());
   const shownTop = useRef(top);
@@ -129,38 +126,4 @@ export function Popup({
       </div>
     </dialog>
   );
-}
-
-// Focus `element` in a popup if the focus is lost there (see focusLost), as a
-// piece's heading does once its text comes.
-export function focusIfLost(element: HTMLElement | null) {
-  const shown = element?.closest("dialog");
-  if (element && shown && focusLost(shown)) {
-    takeFocus(element);
-  }
-}
-
-// Whether the focus is lost from what the popup shows: gone with what had it, on
-// the dialog itself, or on a control just disabled (the last part's "after").
-function focusLost(dialog: HTMLElement): boolean {
-  const active = document.activeElement;
-  return (
-    active === null ||
-    active === dialog ||
-    !dialog.contains(active) ||
-    active.matches(":disabled")
-  );
-}
-
-function controlsIn(dialog: HTMLElement): HTMLElement[] {
-  return [...dialog.querySelectorAll<HTMLElement>(CONTROLS)];
-}
-
-// Focus `element` without scrolling; one that is no control (a heading) takes it
-// from a script alone (tabindex -1), never from the Tab key.
-export function takeFocus(element: HTMLElement) {
-  if (!element.matches(CONTROLS) && !element.hasAttribute("tabindex")) {
-    element.tabIndex = -1;
-  }
-  element.focus({ preventScroll: true });
 }

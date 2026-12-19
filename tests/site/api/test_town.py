@@ -220,6 +220,7 @@ def test_the_weather_and_the_part_of_the_day_in_japanese(conn, database):
 def test_the_town_s_own_parts_say_what_they_are(database):
     words = now_panels(database)["words"]
     assert words == {
+        "heading": "Juniper's town",
         "canvas": "Juniper's town, drawn in pixels.",
         "inside": "Inside",
         "outside": "Outside",
@@ -289,6 +290,7 @@ def test_the_town_s_own_parts_in_japanese_are_worded_in_japanese(database):
     ]:
         assert shown == words.say(key)
         assert shown != english.say(key)
+    assert said["heading"] == words.say("town.heading", name=JUNIPER_IN_JAPANESE)
     assert said["canvas"] == words.say("town.canvas", name=JUNIPER_IN_JAPANESE)
     assert said["follow"] == words.say("town.follow", name=JUNIPER_IN_JAPANESE)
     # A building by its place's name in Japanese, as its name is, with no capital.
@@ -298,7 +300,7 @@ def test_the_town_s_own_parts_in_japanese_are_worded_in_japanese(database):
     )
 
 
-def test_a_named_town_is_named_by_its_drawing_in_each_language(database):
+def test_a_named_town_is_named_by_its_heading_and_drawing_in_each_language(database):
     sukurappuuddo = "".join(
         map(chr, (0x30B9, 0x30AF, 0x30E9, 0x30C3, 0x30D7, 0x30A6, 0x30C3, 0x30C9))
     )
@@ -306,10 +308,12 @@ def test_a_named_town_is_named_by_its_drawing_in_each_language(database):
         RESIDENT, town="Scrapwood", names={"ja": {"town": sukurappuuddo}}
     )
     context = load_page_context(database, TOWN, resident, ManualClock(NOW))
-    canvas = panels(context)["words"]["canvas"]
-    assert canvas == "Scrapwood, Juniper's town, drawn in pixels."
+    words = panels(context)["words"]
+    assert words["heading"] == "Scrapwood"
+    assert words["canvas"] == "Scrapwood, Juniper's town, drawn in pixels."
     japanese = replace(context, language="ja")
     said = japanese.words.say("town.canvas_town", name="Juniper", town=sukurappuuddo)
+    assert panels(japanese)["words"]["heading"] == sukurappuuddo
     assert panels(japanese)["words"]["canvas"] == said
 
 

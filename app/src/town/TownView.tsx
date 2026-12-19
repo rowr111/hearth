@@ -17,6 +17,7 @@ import { TOWN_ART, TOWN_CARDS, TOWN_MAP, TOWN_STATE } from "../asking/api";
 import { useAsked, useLoaded } from "../asking/asking";
 import { askOnce } from "../asking/fetching";
 import { useDismiss } from "../browser/dismiss";
+import { takeFocus } from "../browser/focus";
 import { LESS_MOTION, useMedia } from "../browser/media";
 import type { TownCards, TownWords } from "../data/town";
 import { door, playable, putOn } from "../sound/town";
@@ -583,8 +584,7 @@ function OpenCard({
     if (!shown || !from || !heading) {
       return;
     }
-    heading.tabIndex = -1;
-    heading.focus({ preventScroll: true });
+    takeFocus(heading);
     return () => {
       if (shown.contains(document.activeElement) && from.isConnected) {
         from.focus();

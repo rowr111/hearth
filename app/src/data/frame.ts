@@ -30,11 +30,13 @@ export type ErrorWords = {
 
 // What every page has around it, and the version of what hearth serves. On a
 // phone-sized screen the menu folds behind a button, named `menuLabel`. `owner` is
-// whether the viewer is the owner, who is shown why a page failed.
+// whether the viewer is the owner, who is shown why a page failed. `skip` is the
+// link past the header.
 export type Frame = {
   version: string;
   lang: string;
   title: string;
+  skip: string;
   name: string;
   subtitle: string;
   owner: boolean;

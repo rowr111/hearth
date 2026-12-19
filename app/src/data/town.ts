@@ -18,10 +18,11 @@ import type {
   WrittenWork,
 } from "./shared";
 
-// What the town's own parts say: the drawing, for whoever cannot see it; its
-// buttons; and the names of the things in it, by card, by place, and the gallery's
-// frames by number.
+// What the town's own parts say: its heading, for a screen reader; the drawing, for
+// whoever cannot see it; its buttons; and the names of the things in it, by card,
+// by place, and the gallery's frames by number.
 export type TownWords = {
+  heading: string;
   canvas: string;
   inside: string;
   outside: string;

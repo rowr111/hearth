@@ -169,6 +169,7 @@ li:last-child {
 }
 
 time,
+.day,
 .strength {
   color: var(--soft-text);
   font-variant-numeric: tabular-nums;
@@ -292,6 +293,19 @@ button:hover {
   border: 0;
 }
 
+/* The link past the header, once it has the focus: boxed over the top left of the
+   page. */
+.skip {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 20;
+  padding: 0.4rem 0.8rem;
+  color: var(--ink);
+  background: var(--card);
+  border: 2px solid var(--ink);
+}
+
 .sent {
   margin-top: 0;
   color: var(--accent-text);
@@ -374,7 +388,7 @@ option:disabled {
   scroll-margin-top: 2.5rem;
 }
 
-.conversation h3 {
+.conversation :is(h3, h4) {
   margin-top: 0;
 }
 
@@ -610,7 +624,8 @@ section.changes {
   gap: 1rem;
 }
 
-h3 {
+h3,
+h4 {
   margin: 0.5rem 0 0.25rem;
   font-size: 0.9rem;
   color: var(--soft-text);
@@ -995,7 +1010,7 @@ html:has(dialog.popup[open]) {
   font-size: 0.85em;
 }
 
-.play[aria-pressed="true"] {
+.play.playing {
   color: var(--accent-text);
   border-color: var(--accent);
 }
@@ -1370,7 +1385,7 @@ header.with-me:has(.volume) {
 
 .languages a {
   display: block;
-  padding: 0.3rem 0.6rem;
+  padding: 0.45rem 0.6rem;
   color: var(--ink);
   text-decoration: none;
 }
@@ -1764,6 +1779,24 @@ header.with-me:has(.volume) {
     justify-content: flex-end;
   }
 
+  /* The corner's controls, bigger for a finger. */
+  .me a {
+    padding-block: 0.5rem;
+  }
+
+  .me button,
+  .languages summary {
+    padding: 0.5rem 0.55rem;
+  }
+
+  .sound-toggle {
+    padding: 0.35rem 0.55rem;
+  }
+
+  .languages a {
+    padding: 0.6rem 0.8rem;
+  }
+
   .volume {
     display: none;
   }
@@ -1847,6 +1880,14 @@ header.with-me:has(.volume) {
 
   .frame canvas {
     touch-action: none;
+  }
+
+  /* The frame's buttons, bigger for a finger. */
+  .view-toggle,
+  .hint-toggle,
+  .follow-toggle,
+  .town-things button {
+    padding: 0.3rem 0.7rem;
   }
 
   .stage section.gauges {

@@ -140,6 +140,10 @@ it("draws the town in its frame, said in words for whoever cannot see it", async
   const canvas = document.getElementById("town");
   expect(canvas?.tagName).toBe("CANVAS");
   expect(canvas?.textContent).toBe(TOWN_WORDS.canvas);
+  // Under a heading of its own, so moving by headings finds it before its cards.
+  const heading = screen.getByRole("heading", { name: TOWN_WORDS.heading });
+  expect(heading.tagName).toBe("H2");
+  expect(heading.closest("section")?.contains(canvas)).toBe(true);
   // In its frame, unseen here, as no art or map is given to draw the town with.
   expect(canvas?.parentElement?.className).toBe("frame waiting");
   // Until it is known to be inside, the button to go in or out is hidden.

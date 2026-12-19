@@ -287,6 +287,14 @@ SOURCES = (
         where="kind = 'writing'",
     ),
     *_works_sources("painting", "something {resident} painted", "a sketch"),
+    # Read out in place of the picture, for whoever cannot see it.
+    Source(
+        "what something {resident} painted shows",
+        "works",
+        "subject",
+        at="made_at",
+        where="kind = 'painting'",
+    ),
     *_works_sources("music", "a tune {resident} made up", "a lullaby"),
     Source(
         "the title of a serial {resident} writes a part at a time",

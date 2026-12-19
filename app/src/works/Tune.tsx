@@ -1,6 +1,6 @@
 // Tunes it made up, each with a Play button, and a reworked one's earlier versions.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { PlayedWork, TuneWords } from "../data/shared";
 import { SaidText, Sentence, Status } from "../shown/shown";
 import { playThroughSilent, setSound, soundNow } from "../sound/ear";
@@ -71,8 +71,9 @@ export function TuneList({
   );
 }
 
-// A tune in a list: its title, Play or Stop, and its line; a reworked one's
-// earlier versions folded under it.
+// A tune in a list: its title, Play or Stop (described by the title, so a screen
+// reader tells one button from the next), and its line; a reworked one's earlier
+// versions folded under it.
 export function TuneItem({
   tune,
   player,
@@ -82,17 +83,20 @@ export function TuneItem({
   player: Player;
   words: TuneWords;
 }) {
-  const pressed = player.playing === tune.number;
+  const playing = player.playing === tune.number;
+  const titleId = useId();
   return (
     <li>
-      <SaidText said={tune.title} />{" "}
+      <span id={titleId}>
+        <SaidText said={tune.title} />
+      </span>{" "}
       <button
         type="button"
-        className="play"
-        aria-pressed={pressed}
+        className={playing ? "play playing" : "play"}
+        aria-describedby={titleId}
         onClick={() => player.toggle(tune)}
       >
-        {pressed ? words.stop : words.play}
+        {playing ? words.stop : words.play}
       </button>
       <Status>
         <Sentence parts={tune.status} />

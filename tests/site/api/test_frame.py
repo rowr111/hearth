@@ -37,6 +37,7 @@ def test_the_frame_names_the_resident_and_gives_the_owner_s_menu(owner):
     shown = frame(owner)
     assert shown["lang"] == "en"
     assert shown["title"] == "hearth: Juniper"
+    assert shown["skip"] == owner.words.say("layout.skip")
     assert shown["name"] == "Juniper"
     assert shown["subtitle"] == "the raccoon, at home in hearth"
     assert [link["path"] for link in shown["menu"]] == OWNERS_MENU
@@ -103,6 +104,8 @@ def test_the_frame_in_japanese_is_worded_in_japanese(owner):
     assert shown["menu"][0]["label"] == words.say("menu.town")
     assert shown["menuLabel"] == words.say("menu.button")
     assert shown["menuLabel"] != english.say("menu.button")
+    assert shown["skip"] == words.say("layout.skip")
+    assert shown["skip"] != english.say("layout.skip")
     for key in ("off", "waiting", "volume"):
         assert shown["speaker"][key] == words.say(f"speaker.{key}")
         assert shown["speaker"][key] != english.say(f"speaker.{key}")

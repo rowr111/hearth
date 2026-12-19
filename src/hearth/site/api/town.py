@@ -124,15 +124,18 @@ def _panels(page: Page) -> Data:
 
 
 def _words(context: PageContext) -> Data:
-    """What the town's own parts say: the drawing for whoever cannot see it, its
-    buttons, and the names of its things (a card's title, a place's name, or a
-    gallery frame's number)."""
+    """What the town's own parts say: its heading and the drawing for whoever cannot
+    see it, its buttons, and the names of its things (a card's title, a place's
+    name, or a gallery frame's number)."""
     words, names = context.words, context.names
     if names.town:
+        heading = names.town
         canvas = words.say("town.canvas_town", name=names.name, town=names.town)
     else:
+        heading = words.say("town.heading", name=names.name)
         canvas = words.say("town.canvas", name=names.name)
     return {
+        "heading": heading,
         "canvas": canvas,
         "inside": words.say("town.inside"),
         "outside": words.say("town.outside"),
